@@ -47,6 +47,28 @@ test('restricted character cannot be invoked by a missing member role or remembe
   } finally { f.engine.close(); await rm(f.directory, { recursive: true, force: true }); }
 });
 
+test('optional channel limits and current cohort role separately control hosted file tools', async () => {
+  const config = await loadConfig(new URL('../config/example.yaml', import.meta.url).pathname);
+  config.channels = [];
+  config.mcp = { url: 'http://localhost:4400/mcp' };
+  const chiba = config.characters[0]!;
+  chiba.channel_ids = undefined;
+  chiba.mcp_tools = ['files_list', 'files_write'];
+  chiba.files_member_role = '700';
+  const turns: Array<{ tools?: string[]; actor?: string }> = [];
+  const engine = new CharacterEngine(config, { async run(turn) {
+    turns.push({ tools: turn.mcp?.tools, actor: turn.mcp?.discordUserId });
+    return 'fixture';
+  } });
+  try {
+    await engine.handle({ ...baseMessage, channelId: '555' });
+    await engine.handle({ ...baseMessage, channelId: '555', id: '2', roleIds: ['700'] });
+    chiba.channel_ids = ['200'];
+    assert.deepEqual(await engine.handle({ ...baseMessage, channelId: '555', id: '3', roleIds: ['700'] }), []);
+    assert.deepEqual(turns, [{ tools: undefined, actor: undefined }, { tools: ['files_list', 'files_write'], actor: '400' }]);
+  } finally { engine.close(); }
+});
+
 test('context paths cannot escape via traversal or symlink', async () => {
   const f = await fixture();
   const outside = join(f.directory, 'outside.md');

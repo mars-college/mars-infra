@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
+import { MARS_TOOL_NAMES } from './mcp-proxy.js';
 
 const snowflake = z.string().regex(/^\d{1,22}$/);
 const envName = z.string().regex(/^[A-Z][A-Z0-9_]*$/);
@@ -13,16 +14,17 @@ const characterSchema = z.object({
   context_files: z.array(z.string().min(1)).max(10).default([]),
   resources: z.array(z.string().url()).max(10).default([]),
   allowed_member_roles: z.array(snowflake).default([]),
+  files_member_role: snowflake.optional(),
   avatar_url: z.string().url().refine(value => new URL(value).protocol === 'https:').optional(),
   mcp_token_env: envName.optional(),
   owner_discord_id: snowflake.optional(),
   channel_ids: z.array(snowflake).min(1).optional(),
-  mcp_tools: z.array(z.enum(['list_resources', 'read_resource', 'cuelight_nodes', 'cuelight_play'])).optional(),
+  mcp_tools: z.array(z.enum(MARS_TOOL_NAMES)).optional(),
 }).strict();
 const configSchema = z.object({
   guild_id: snowflake,
   bot_token_env: envName.default('DISCORD_BOT_TOKEN'),
-  channels: z.array(z.object({ id: snowflake, webhook_env: envName }).strict()).min(1),
+  channels: z.array(z.object({ id: snowflake, webhook_env: envName }).strict()).default([]),
   characters: z.array(characterSchema).min(1).max(20),
   context_root: z.string().min(1),
   state_root: z.string().min(1),
@@ -68,7 +70,7 @@ export async function loadConfig(path: string): Promise<GatewayConfig> {
   if (!config.mcp && config.characters.some(character => character.resources.length > 0)) {
     throw new Error('Characters with resource URIs require an MCP endpoint');
   }
-  if (config.characters.some(character => character.channel_ids?.some(id => !config.channels.some(channel => channel.id === id)))) {
+  if (config.channels.length && config.characters.some(character => character.channel_ids?.some(id => !config.channels.some(channel => channel.id === id)))) {
     throw new Error('Character channels must belong to the gateway channel set');
   }
   const base = dirname(resolve(path));

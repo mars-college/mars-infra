@@ -19,7 +19,7 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'status') {
       !args.includes('--no-session-persistence') || value('--max-turns') !== (mars ? '8' : '1') ||
       (mars && (mars.type !== 'http' || !mars.url.startsWith('http://127.0.0.1:') ||
         !mars.headers?.Authorization?.startsWith('Bearer ') || !allowed.length ||
-        allowed.some(name => !/^mcp__mars__(list_resources|read_resource|cuelight_nodes|cuelight_play)$/.test(name)))) ||
+        allowed.some(name => !/^mcp__mars__(list_resources|read_resource|cuelight_nodes|cuelight_play|files_write)$/.test(name)))) ||
       (!mars && allowed.length)) {
     console.error('fixture detected missing model-subprocess restrictions');
     process.exit(1);
@@ -49,6 +49,18 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'status') {
       const listed = await client.callTool({ name: 'list_resources', arguments: {} });
       const read = await client.callTool({ name: 'read_resource', arguments: { uri: payload.uri } });
       console.log(JSON.stringify({ result: JSON.stringify({ listed, read, allowed }) }));
+    } finally { await client.close(); }
+  } else if (payload.question === '[fixture write]' || payload.question === '[fixture write then fail]') {
+    if (!mars) throw new Error('Expected restricted MCP server');
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+    const client = new Client({ name: 'synthetic-cli', version: '1' });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(mars.url), { requestInit: { headers: mars.headers } }));
+      const saved = await client.callTool({ name: 'files_write', arguments: { name: 'notes.md', text: '# Hi' } });
+      if (saved.isError) throw new Error('Expected file write');
+      if (payload.question === '[fixture write then fail]') process.exitCode = 1;
+      else console.log(JSON.stringify({ result: 'Saved the notes.' }));
     } finally { await client.close(); }
   } else {
     const context = payload.context ?? [];

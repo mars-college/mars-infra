@@ -1,8 +1,9 @@
-import { Client, Events, GatewayIntentBits, WebhookClient } from "discord.js";
+import { Client, Events, GatewayIntentBits } from "discord.js";
 import type { Message, Interaction } from "discord.js";
 import type { GatewayConfig } from "./config.js";
 import type { CharacterReply, IncomingMessage } from "./engine.js";
 import type { CharacterRegistry } from "./registry.js";
+import { ChannelWebhooks } from "./webhooks.js";
 
 export interface GatewayMessage {
   id: string;
@@ -39,6 +40,7 @@ export interface DiscordTransport {
 
 export interface DiscordCredentials {
   token: string;
+  guildId: string;
   webhooks: ReadonlyMap<string, string>;
 }
 
@@ -76,22 +78,13 @@ export function discordCredentials(config: GatewayConfig, env: NodeJS.ProcessEnv
     }
     webhooks.set(channel.id, value);
   }
-  return { token: env[config.bot_token_env]!.trim(), webhooks };
+  return { token: env[config.bot_token_env]!.trim(), guildId: config.guild_id, webhooks };
 }
 
 /** Shared bot transport; character administration uses the same authenticated app. */
-export function createDiscordTransport(credentials: DiscordCredentials): DiscordTransport {
+export function createDiscordTransport(credentials: DiscordCredentials, sharedWebhooks?: ChannelWebhooks): DiscordTransport {
   const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
-  const webhooks = new Map<string, WebhookClient>();
-  try {
-    for (const [channelId, url] of credentials.webhooks) {
-      webhooks.set(channelId, new WebhookClient({ url }, { allowedMentions: { parse: [] } }));
-    }
-  } catch {
-    for (const webhook of webhooks.values()) webhook.destroy();
-    void client.destroy();
-    throw new DiscordGatewayError("configuration", "Unable to configure Discord transport");
-  }
+  const webhooks = sharedWebhooks ?? new ChannelWebhooks(client.rest, credentials.guildId, credentials.webhooks);
   return {
     onCharacterCommand(handler) {
       const listener = async (interaction: Interaction) => {
@@ -150,13 +143,12 @@ export function createDiscordTransport(credentials: DiscordCredentials): Discord
       return [...member.roles.cache.keys()];
     },
     async send(channelId, payload) {
-      const webhook = webhooks.get(channelId);
-      if (!webhook) throw new DiscordGatewayError("delivery", "Discord webhook unavailable");
+      const webhook = await webhooks.get(channelId);
       const message = await webhook.send(payload);
       return { id: message.id };
     },
     async close() {
-      for (const webhook of webhooks.values()) webhook.destroy();
+      if (!sharedWebhooks) webhooks.close();
       await client.destroy();
     },
   };
@@ -190,6 +182,7 @@ export interface DiscordOptions {
   onError?: (error: DiscordGatewayError) => void;
   maxReplyMappings?: number;
   registry?: CharacterRegistry;
+  webhooks?: ChannelWebhooks;
 }
 
 export async function startDiscord(
@@ -207,7 +200,7 @@ export async function startDiscord(
     try { options.onError?.(new DiscordGatewayError(code, message)); } catch { /* A logger cannot fail a turn. */ }
   };
   let transport: DiscordTransport;
-  try { transport = (options.transportFactory ?? createDiscordTransport)(credentials); }
+  try { transport = options.transportFactory ? options.transportFactory(credentials) : createDiscordTransport(credentials, options.webhooks); }
   catch { throw new DiscordGatewayError("startup", "Discord transport initialization failed"); }
   const channels = new Set(config.channels.map((channel) => channel.id));
   const characters = new Set(config.characters.map((character) => character.id));
@@ -220,13 +213,17 @@ export async function startDiscord(
     if (closing || message.bot || message.webhookId || message.guildId !== config.guild_id) return;
     const threadId = message.parentChannelId ? message.channelId : undefined;
     const channelId = message.parentChannelId ?? message.channelId;
-    if (!channels.has(channelId)) return;
-    let roleIds: string[];
-    try { roleIds = await transport.fetchRoleIds(message.guildId, message.authorId); }
-    catch { report("member", "Discord current membership unavailable"); return; }
+    if (channels.size && !channels.has(channelId)) return;
     const attribution = message.replyMessageId ? replies.get(message.replyMessageId) : undefined;
     const replyCharacterId = attribution?.channelId === channelId && attribution.threadId === threadId
       ? attribution.characterId : message.replyMessageId ? options.registry?.replyCharacter(message.replyMessageId, message.channelId) : undefined;
+    if (!channels.size && !replyCharacterId) {
+      const mentioned = new Set([...message.content.matchAll(/<@&(\d+)>/g)].map(match => match[1]));
+      if (!mentioned.size || !config.characters.some(character => mentioned.has(character.role_id))) return;
+    }
+    let roleIds: string[];
+    try { roleIds = await transport.fetchRoleIds(message.guildId, message.authorId); }
+    catch { report("member", "Discord current membership unavailable"); return; }
     let generated: CharacterReply[];
     options.registry?.receive({ id: message.id, guildId: message.guildId, channelId, authorId: message.authorId,
       authorName: message.authorName, createdAt: message.createdAt, content: message.content, roleIds,

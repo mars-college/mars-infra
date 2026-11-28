@@ -69,6 +69,25 @@ const explicitInput: ProvisionInput = {
   gateway: { ...input.gateway, characters: [{ id: 'chiba', channel_ids: ['201', '200', '201'] }] },
 };
 
+test('lazy hosted provisioning creates no channels or webhooks and maps the configured cohort role', async () => {
+  const rest = new FakeRest();
+  const requested: ProvisionInput = { ...input, fallback_channel_ids: [], lazy_webhooks: true, cohort_role: 'field-team',
+    gateway: { ...input.gateway, characters: [{ id: 'chiba', mcp_tools: ['files_read', 'files_write'] }] } };
+  const result = await provisionFixtures(requested, rest);
+  assert.equal(result.status, 'provisioned');
+  if (result.status !== 'provisioned') return;
+  assert.deepEqual(result.config.channels, []);
+  assert.deepEqual(result.credentials, {});
+  assert.deepEqual(result.config.characters.map(({ id, channel_ids, files_member_role, allowed_member_roles }) =>
+    [id, channel_ids, files_member_role, allowed_member_roles]), [['chiba', undefined, result.roleIds['field-team'], []]]);
+  assert.deepEqual(rest.roles.find(role => role.name === 'field-team'),
+    { id: result.roleIds['field-team'], name: 'field-team', permissions: '0', mentionable: false });
+  assert.ok(rest.requests.every(request => !request.includes('/channels')));
+  const writes = rest.writes.length;
+  assert.deepEqual(await provisionFixtures(requested, rest), result);
+  assert.equal(rest.writes.length, writes);
+});
+
 test('explicit channels provision only configured characters and do not change the cohort role', async () => {
   const rest = new FakeRest();
   const result = await provisionFixtures(explicitInput, rest);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { REST } from "discord.js";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import type { GatewayConfig } from "../src/config.js";
@@ -6,6 +7,7 @@ import { CharacterEngine } from "../src/engine.js";
 import type { CharacterReply, IncomingMessage } from "../src/engine.js";
 import { discordChunks, DiscordGatewayError, startDiscord } from "../src/discord.js";
 import type { DiscordOptions, DiscordTransport, GatewayMessage, WebhookPayload } from "../src/discord.js";
+import { ChannelWebhooks } from "../src/webhooks.js";
 
 const config: GatewayConfig = {
   guild_id: "100",
@@ -215,6 +217,54 @@ test("thread ingress uses allowlisted parent webhook, keeps exact thread identit
   assert.equal(f.transport.sent[0]!.payload.threadId, "700");
   await f.gateway.handle(message({ id: "501", channelId: "700", parentChannelId: "200", content: "continue", replyMessageId: "sent-1" }));
   assert.equal(f.incoming[1]!.replyCharacterId, "nara");
+});
+
+test("lazy hosted delivery accepts mentions and replies in visible channels without a static webhook list", async t => {
+  const transport = new FixtureTransport();
+  const inputs: IncomingMessage[] = [];
+  const gateway = await startDiscord({ ...config, channels: [] }, {
+    async handle(incoming) { inputs.push(incoming); return [reply]; },
+  }, { env: { FIXTURE_BOT_TOKEN: env.FIXTURE_BOT_TOKEN }, transportFactory: () => transport });
+  t.after(() => gateway.close());
+  await gateway.handle(message({ channelId: "999", content: "ordinary conversation" }));
+  await gateway.handle(message({ channelId: "999", content: "<@&888> different role" }));
+  assert.deepEqual(transport.roleCalls, []);
+  await gateway.handle(message({ channelId: "999" }));
+  await gateway.handle(message({ id: "501", channelId: "999", content: "continue", replyMessageId: "sent-1" }));
+  await gateway.handle(message({ id: "502", channelId: "998", content: "not attributed here", replyMessageId: "sent-1" }));
+  assert.deepEqual(inputs.map(input => [input.channelId, input.replyCharacterId]), [["999", undefined], ["999", "nara"]]);
+  assert.deepEqual(transport.sent.map(sent => [sent.channelId, sent.payload.username]), [["999", "Nara"], ["999", "Nara"]]);
+});
+
+test("lazy webhooks reuse the bot's hook, coalesce creation, and reject other guilds", async () => {
+  const calls: string[] = [];
+  const channel = "900000000000000001";
+  const other = "900000000000000002";
+  const hook = { id: "900000000000000003", type: 1, name: "Mars characters", token: "synthetic-token", user: { id: "1000" } };
+  let existing: typeof hook[] = [{ ...hook, id: "900000000000000004", user: { id: "1001" } }];
+  const rest = {
+    async get(path: string) {
+      calls.push(`GET ${path}`);
+      if (path === `/channels/${channel}`) return { guild_id: "100", type: 0 };
+      if (path === `/channels/${other}`) return { guild_id: "101", type: 0 };
+      if (path === "/users/@me") return { id: "1000" };
+      if (path === `/channels/${channel}/webhooks`) return existing;
+      throw new Error("unexpected endpoint");
+    },
+    async post(path: string) { calls.push(`POST ${path}`); existing = [...existing, hook]; return hook; },
+  } as unknown as REST;
+  const first = new ChannelWebhooks(rest, "100", new Map());
+  try {
+    const pair = await Promise.all([first.get(channel), first.get(channel)]);
+    assert.strictEqual(pair[0], pair[1]);
+    assert.equal(pair[0].id, hook.id);
+    await assert.rejects(first.get(other), /unavailable/);
+  } finally { first.close(); }
+  const restarted = new ChannelWebhooks(rest, "100", new Map());
+  try {
+    assert.equal((await restarted.get(channel)).id, hook.id);
+    assert.deepEqual(calls.filter(call => call.startsWith("POST")), [`POST /channels/${channel}/webhooks`]);
+  } finally { restarted.close(); }
 });
 
 test("reply attribution is bounded, tied to channel/thread, not names, and cleared by restart", async t => {

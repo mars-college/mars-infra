@@ -2,9 +2,8 @@
 
 One shared Discord bot receives role mentions and replies. Hosted characters run
 through the operator's `claude -p`; external characters queue mentions for their
-owner's agent. Every character speaks through a channel webhook with its own
-name/avatar. Chiba is the community knowledge character; andy9 is the kitchen
-character. All committed IDs, context, credentials and fixtures are synthetic.
+owner's agent. Characters speak through channel webhooks with their own name
+and avatar. All committed IDs, context, credentials and fixtures are synthetic.
 
 ## Local proof
 
@@ -40,22 +39,30 @@ node --env-file=/private/gateway.env dist/start.js /private/characters.yaml
 Each hosted character can set:
 
 - `owner_discord_id`: registry owner; edits/deletion/speaking require that user.
-- `channel_ids`: allowlisted channels, a subset of the gateway's channels. The
-  private deployment sets andy9 to the kitchen channel only.
+- `channel_ids`: optional allowlist of parent channels. If omitted, a hosted
+  character can be invoked anywhere the bot receives events in the configured
+  guild, unless the gateway has a static `channels` list.
 - `context_files`: files strictly confined to `context_root` (symlink escape is
   denied); reread each turn.
 - `resources`: exact Mars resource URI allowlist.
 - `mcp_tools`: any subset of `list_resources`, `read_resource`, `cuelight_nodes`,
-  `cuelight_play`. Empty/omitted means no model tools.
+  `cuelight_play`, `files_list`, `files_read`, `files_write`, `files_append_row`,
+  `files_delete`, `files_history`, and `files_restore`. Empty/omitted means no
+  model tools.
 - `allowed_member_roles`: optional current-member role gate, checked on every
   incoming message. Character roles are selectors, not access entitlements.
+- `files_member_role`: optional current-member Discord role required for the
+  files tools, independently of whether the character answers other questions.
 
 `mcp.url` configures the Mars MCP URL; `MARS_MCP_URL` overrides it when set
 and is validated identically. `mcp.token_env: MARS_MCP_TOKEN` identifies the service principal
 bearer. The gateway preloads only listed resource context. For model tool access,
-a per-run loopback MCP proxy forwards only the four named Mars tools and only the
-character's allowed resource URIs. Resource enumeration is filtered too. Upstream
-service credentials remain in the proxy, never in CLI arguments/environment.
+a per-run loopback MCP proxy forwards only the tools named for that character
+and filters catalog resources to its allowed URIs. For file mutations the
+gateway supplies the Discord author's ID and attaches the returned web link to
+the channel reply. File access via the web link still requires Discord sign-in.
+Upstream service credentials remain in the proxy, never in CLI arguments or
+environment.
 
 The CLI uses `--tools ''`, an exact `mcp__mars__...` allowlist and
 `--strict-mcp-config` with only that scoped Mars server. No Bash/file tools or
@@ -67,17 +74,17 @@ bounded. State directories are private. This is not an OS sandbox.
 
 ## Discord safety and provisioning
 
-Install the bot with Guild Messages and Message Content intent. It needs Manage
-Roles, Manage Webhooks, View Channel and Send Messages; Manage Channels is useful
-but optional. Its role must sit above the character roles. Administrator is not
-required. Real channel visibility defines the output audience: an invocation
-role gate does not hide a posted reply from other channel viewers.
+Enable the app's Message Content intent. Lazy hosted delivery requires View
+Channel, Manage Webhooks, and Manage Roles. Static fixture provisioning can
+also use Manage Channels. The bot's role must sit above the character roles.
+Administrator is not required. Invocation checks do not change a channel's
+audience: never have a character post private file contents to Discord.
 
 Mention the character's **role**, not plain text `@Chiba`, or reply to a tracked
 character message. Plain ambient messages do not invoke a model. Bot/webhook
 input is ignored. Output disables user/role/everyone pings. Delivery/reply maps,
-owner inboxes and the inference queue are bounded. Threads use their configured
-parent webhook while reply attribution remains channel/thread scoped.
+owner inboxes and the inference queue are bounded. Threads use their parent
+webhook while reply attribution remains channel/thread scoped.
 
 Provision fixtures from a private YAML:
 
@@ -120,6 +127,15 @@ does not assign the community role to members: grant that role to intended users
 before invoking the hosted characters. After provisioning, restart the managed
 service. While the bot is absent the service serves health/registry on loopback
 and reports `waiting_for_guild_install`; it does not attempt Discord delivery.
+
+For hosted delivery without a channel allowlist, set `lazy_webhooks: true`,
+omit `fallback_channel_ids`, and list the hosted characters under
+`gateway.characters`. Provisioning creates no channels or webhooks. It creates
+the permissionless `cohort_role` (default `mars-2027`) if missing, leaves an
+existing cohort role alone, and provisions the character roles and commands.
+The gateway lazily creates or reuses a bot-owned webhook on the first reply in
+each channel. Set a hosted character's `channel_ids` to restrict it. Owner
+API sends and external-character relays still require static channels.
 
 For an existing guild, instead set `channel_ids` to the IDs of approved text
 channels on **each** `gateway.characters` entry and omit `fallback_channel_ids`.

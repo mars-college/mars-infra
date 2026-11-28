@@ -51,7 +51,8 @@ export class ClaudeRunner implements CharacterRunner {
       throw new Error('Operator Claude subscription login required; API/provider fallback is disabled');
     }
     const proxy = input.mcp?.tools.length ? await startCharacterMcpProxy(input.mcp) : undefined;
-    let output: string;
+    let reply = '';
+    let failure: unknown;
     try {
       const mcpConfig = JSON.stringify({ mcpServers: proxy ? {
         mars: { type: 'http', url: proxy.url, headers: { Authorization: `Bearer ${proxy.token}` } },
@@ -65,18 +66,24 @@ export class ClaudeRunner implements CharacterRunner {
       args.push(...(proxy
         ? ['--restricted', '--setting-sources', '', '--disable-slash-commands', '--settings', '{"disableAllHooks":true}']
         : ['--safe-mode']));
-      output = await runProcess(this.config.claude_command, args, input.input, cwd, env,
+      const output = await runProcess(this.config.claude_command, args, input.input, cwd, env,
         this.config.timeout_ms, this.#abort.signal);
-    } finally { await proxy?.close(); }
-    try {
-      const payload: unknown = JSON.parse(output);
-      if (!payload || typeof payload !== 'object' || !('result' in payload) ||
-          typeof payload.result !== 'string' || !payload.result.trim() ||
-          ('is_error' in payload && payload.is_error === true)) throw new Error();
-      return payload.result.trim();
-    } catch {
-      throw new Error('Claude did not return a successful text result');
-    }
+      try {
+        const payload: unknown = JSON.parse(output);
+        if (!payload || typeof payload !== 'object' || !('result' in payload) ||
+            typeof payload.result !== 'string' || !payload.result.trim() ||
+            ('is_error' in payload && payload.is_error === true)) throw new Error();
+        reply = payload.result.trim();
+      } catch {
+        throw new Error('Claude did not return a successful text result');
+      }
+    } catch (error) { failure = error; }
+    finally { await proxy?.close(); }
+    const links = new Set(proxy?.changedFileLinks.values());
+    if (failure && !links.size) throw failure;
+    if (!reply) reply = 'Updated Mars files.';
+    const missingLinks = [...links].filter(link => !reply.includes(link));
+    return missingLinks.length ? `${reply}\n\n${missingLinks.map(link => `<${link}>`).join('\n')}` : reply;
   }
 }
 

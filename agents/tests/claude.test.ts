@@ -43,6 +43,11 @@ async function fakeMcp() {
         calls.push(`cuelight_play:${args.node}:${args.url}`);
         return { content: [{ type: 'text', text: 'synthetic playback accepted' }] };
       });
+      mcp.registerTool('files_write', { inputSchema: { name: z.string(), text: z.string(), discordUserId: z.string() } }, async args => {
+        calls.push(`files_write:${args.discordUserId}:${args.name}:${args.text}`);
+        return { content: [{ type: 'text', text: 'saved' }],
+          structuredContent: { webViewLink: `http://${request.headers.host}/files/${args.name}` } };
+      });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       response.on('close', () => { void transport.close(); void mcp.close(); });
       await mcp.connect(transport);
@@ -120,6 +125,29 @@ test('Cuelight tools forward only when explicitly permitted and resource-less ac
     await assert.rejects(client.callTool({ name: 'cuelight_nodes', arguments: { actorDiscordId: '123' } }), /access denied/);
     assert.equal(upstream.calls.length, 2);
   } finally { await client.close(); await proxy.close(); await upstream.close(); }
+});
+
+test('scoped model writes are attributed to Discord and reply with the real file link', async () => {
+  const upstream = await fakeMcp();
+  const access = { url: upstream.url, tools: ['files_write'], resources: [], discordUserId: '501' };
+  const proxy = await startCharacterMcpProxy(access);
+  const client = await proxyClient(proxy);
+  try {
+    assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['files_write']);
+    await assert.rejects(client.callTool({ name: 'files_write', arguments: { name: 'notes.md', text: '# Hi', discordUserId: '999' } }), /access denied/);
+    await assert.rejects(client.callTool({ name: 'files_delete', arguments: { name: 'notes.md' } }), /access denied/);
+    assert.deepEqual(upstream.calls, []);
+  } finally { await client.close(); await proxy.close(); }
+  const directory = await mkdtemp(join(tmpdir(), 'mars-file-link-'));
+  const runner = new ClaudeRunner({ claude_command: fixtureCommand, state_root: directory, timeout_ms: 5000 });
+  try {
+    for (const question of ['[fixture write]', '[fixture write then fail]']) {
+      const answer = await runner.run({ characterId: 'steward', systemPrompt: 'Synthetic file steward',
+        input: JSON.stringify({ question }), mcp: access });
+      assert.ok(answer.endsWith(`<${new URL('/files/notes.md', upstream.url).href}>`));
+    }
+    assert.deepEqual(upstream.calls, ['files_write:501:notes.md:# Hi', 'files_write:501:notes.md:# Hi']);
+  } finally { runner.close(); await upstream.close(); await rm(directory, { recursive: true }); }
 });
 
 test('CLI receives only Mars scoped tools, bounded turns and a disposable proxy credential', async () => {

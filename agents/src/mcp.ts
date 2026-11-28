@@ -7,6 +7,7 @@ export interface CharacterMcpAccess {
   tokenEnv?: string;
   resources: string[];
   tools: string[];
+  discordUserId?: string;
 }
 
 // The service credential stays in this process, never the model's environment/config.
@@ -31,7 +32,7 @@ export async function connectMarsMcp(access: Pick<CharacterMcpAccess, 'url' | 't
               const { value, done } = await reader.read();
               if (done) break;
               bytes += value.byteLength;
-              if (bytes > 256 * 1024) throw new Error('MCP response exceeded its limit');
+              if (bytes > 1024 * 1024) throw new Error('MCP response exceeded its limit');
               chunks.push(value);
             }
           } finally { await reader.cancel(); }

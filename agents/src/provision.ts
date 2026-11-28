@@ -5,6 +5,7 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import type { GatewayConfig } from './config.js';
 
+import { MARS_TOOL_NAMES } from './mcp-proxy.js';
 export interface DiscordRest {
   request<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<T>;
 }
@@ -48,12 +49,14 @@ const characterOverride = z.object({
   channel_ids: z.array(snowflake).min(1).optional(),
   avatar_url: z.string().url().refine(value => new URL(value).protocol === 'https:').optional(),
   mcp_token_env: envName.optional(),
-  mcp_tools: z.array(z.enum(['list_resources', 'read_resource', 'cuelight_nodes', 'cuelight_play'])).optional(),
+  mcp_tools: z.array(z.enum(MARS_TOOL_NAMES)).optional(),
 }).strict();
 const inputSchema = z.object({
   guild_id: snowflake, owner_discord_id: snowflake,
   bot_token_env: envName.default('DISCORD_BOT_TOKEN'),
   fallback_channel_ids: z.array(snowflake).default([]),
+  cohort_role: z.string().regex(/^[a-z0-9][a-z0-9-]{0,99}$/).default('mars-2027'),
+  lazy_webhooks: z.boolean().default(false),
   config_path: z.string().min(1), credentials_path: z.string().min(1),
   gateway: z.object({
     context_root: z.string().min(1), state_root: z.string().min(1),
@@ -76,9 +79,10 @@ const inputSchema = z.object({
       (!input.gateway.mcp && input.gateway.characters.some(character => character.resources?.length))) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid character configuration' });
   }
-  if (input.gateway.characters.some(character => character.channel_ids) &&
-      (input.fallback_channel_ids.length || input.gateway.characters.some(character => !character.channel_ids))) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Specify channels for every configured character without fallback channels' });
+  if ((input.lazy_webhooks && (!input.gateway.characters.length || input.fallback_channel_ids.length)) ||
+      (!input.lazy_webhooks && input.gateway.characters.some(character => character.channel_ids) &&
+        (input.fallback_channel_ids.length || input.gateway.characters.some(character => !character.channel_ids)))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid channel configuration' });
   }
 });
 export type ProvisionInput = z.input<typeof inputSchema>;
@@ -143,36 +147,37 @@ export async function provisionFixtures(value: ProvisionInput, rest: DiscordRest
     throw error;
   }
   const explicitChannels = input.gateway.characters.some(character => character.channel_ids);
-  const defaults = explicitChannels
+  const defaults = explicitChannels || input.lazy_webhooks
     ? defaultCharacters.filter(character => input.gateway.characters.some(override => override.id === character.id))
     : defaultCharacters;
-  const existing = await rest.request<Channel[]>('GET', `${guild}/channels`);
+  const existing = !input.lazy_webhooks || explicitChannels ? await rest.request<Channel[]>('GET', `${guild}/channels`) : [];
   const channelsByCharacter = new Map<string, string[]>();
   if (explicitChannels) {
     const textChannels = new Set(existing.filter(channel => channel.type === 0).map(channel => channel.id));
     for (const character of input.gateway.characters) {
+      if (!character.channel_ids) continue;
       const ids = [...new Set(character.channel_ids)];
       if (ids.some(id => !textChannels.has(id))) throw new ProvisioningError(404);
       channelsByCharacter.set(character.id, ids);
     }
   }
-  const bot = await rest.request<{ id: string }>('GET', '/users/@me');
+  const bot = input.lazy_webhooks ? undefined : await rest.request<{ id: string }>('GET', '/users/@me');
   const application = await rest.request<{ id: string }>('GET', '/oauth2/applications/@me');
   const roles = await rest.request<Role[]>('GET', `${guild}/roles`);
   const roleIds: Record<string, string> = {};
-  for (const name of ['mars-2027', ...defaults.map(character => character.name)]) {
+  for (const name of [input.cohort_role, ...defaults.map(character => character.name)]) {
     let role = roles.find(item => item.name === name);
-    if (explicitChannels && name !== 'mars-2027' && role && role.permissions !== '0') {
+    const cohortRole = (explicitChannels || input.lazy_webhooks) && name === input.cohort_role;
+    if ((explicitChannels || input.lazy_webhooks) && !cohortRole && role && role.permissions !== '0') {
       throw new ProvisioningError(403);
     }
-    const cohortRole = explicitChannels && name === 'mars-2027';
     if (!role) role = await rest.request<Role>('POST', `${guild}/roles`, { name, permissions: '0', mentionable: !cohortRole });
     else if (!cohortRole && (role.permissions !== '0' || !role.mentionable)) {
       role = await rest.request<Role>('PATCH', `${guild}/roles/${role.id}`, { permissions: '0', mentionable: true });
     }
     roleIds[name] = role.id;
   }
-  if (!explicitChannels) {
+  if (!explicitChannels && !input.lazy_webhooks) {
     for (const [index, character] of defaults.entries()) {
       const name = character.channel;
       let channel = existing.find(item => item.name === name && item.type === 0);
@@ -188,12 +193,12 @@ export async function provisionFixtures(value: ProvisionInput, rest: DiscordRest
       channelsByCharacter.set(character.id, [channel.id]);
     }
   }
-  const channelIds = [...new Set([...channelsByCharacter.values()].flat())];
+  const channelIds = input.lazy_webhooks ? [] : [...new Set([...channelsByCharacter.values()].flat())];
   const credentials: Record<string, string> = {};
   const channels: GatewayConfig['channels'] = [];
   for (const id of channelIds) {
     const webhooks = await rest.request<Webhook[]>('GET', `/channels/${id}/webhooks`);
-    let webhook = webhooks.find(item => item.type === 1 && item.user?.id === bot.id && item.token);
+    let webhook = webhooks.find(item => item.type === 1 && item.user?.id === bot!.id && item.token);
     if (!webhook) webhook = await rest.request<Webhook>('POST', `/channels/${id}/webhooks`, { name: 'Mars characters' });
     if (!webhook.token || !/^[A-Za-z0-9_-]+$/.test(webhook.token)) throw new ProvisioningError();
     const webhook_env = `MARS_WEBHOOK_${id}`;
@@ -211,8 +216,9 @@ export async function provisionFixtures(value: ProvisionInput, rest: DiscordRest
   const characters: GatewayConfig['characters'] = defaults.map(({ id, name, prompt }) => ({
     context_files: [], resources: [], id, name, prompt, ...overrides.find(item => item.id === id),
     role_id: roleIds[name]!, owner_discord_id: input.owner_discord_id,
-    channel_ids: channelsByCharacter.get(id)!,
-    allowed_member_roles: [roleIds['mars-2027']!],
+    ...(channelsByCharacter.has(id) ? { channel_ids: channelsByCharacter.get(id)! } : {}),
+    allowed_member_roles: input.lazy_webhooks ? [] : [roleIds[input.cohort_role]!],
+    ...(input.lazy_webhooks ? { files_member_role: roleIds[input.cohort_role]! } : {}),
   }));
   return { status: 'provisioned', roleIds, credentials, config: {
     ...runtime, guild_id: input.guild_id, bot_token_env: input.bot_token_env, channels, characters,

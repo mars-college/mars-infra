@@ -1,12 +1,16 @@
-import { REST, Routes, WebhookClient } from 'discord.js';
+import { REST, Routes } from 'discord.js';
 import type { GatewayConfig } from './config.js';
 import type { CharacterDiscord } from './registry.js';
-import { discordChunks } from './discord.js';
+import { discordChunks, type DiscordCredentials } from './discord.js';
+import { ChannelWebhooks } from './webhooks.js';
 
-export function characterDiscord(config: GatewayConfig, token: string): CharacterDiscord & { close(): void; installed(): Promise<boolean> } {
-  const rest = new REST({ version: '10' }).setToken(token);
-  const hooks = new Map<string, WebhookClient>();
+export function characterDiscord(config: GatewayConfig, credentials: DiscordCredentials): CharacterDiscord & {
+  webhooks: ChannelWebhooks; close(): void; installed(): Promise<boolean>;
+} {
+  const rest = new REST({ version: '10' }).setToken(credentials.token);
+  const webhooks = new ChannelWebhooks(rest, config.guild_id, credentials.webhooks);
   return {
+    webhooks,
     async installed() {
       const guilds = await rest.get(Routes.userGuilds()) as { id: string }[];
       return guilds.some(guild => guild.id === config.guild_id);
@@ -18,13 +22,7 @@ export function characterDiscord(config: GatewayConfig, token: string): Characte
     async editRole(id, name) { await rest.patch(Routes.guildRole(config.guild_id, id), { body: { name, permissions: '0', mentionable: true } }); },
     async deleteRole(id) { await rest.delete(Routes.guildRole(config.guild_id, id)); },
     async send(character, channelId, content, replyToMessageId) {
-      let webhook = hooks.get(channelId);
-      if (!webhook) {
-        const channel = config.channels.find(value => value.id === channelId);
-        const url = channel && process.env[channel.webhook_env];
-        if (!url) throw new Error('Channel webhook unavailable');
-        webhook = new WebhookClient({ url }); hooks.set(channelId, webhook);
-      }
+      const webhook = await webhooks.get(channelId);
       const text = replyToMessageId ? `${content}\n\n↪ https://discord.com/channels/${config.guild_id}/${channelId}/${replyToMessageId}` : content;
       const messageIds: string[] = [];
       for (const chunk of discordChunks(text)) {
@@ -34,6 +32,6 @@ export function characterDiscord(config: GatewayConfig, token: string): Characte
       }
       return { id: messageIds.at(-1)!, messageIds };
     },
-    close() { for (const webhook of hooks.values()) webhook.destroy(); },
+    close() { webhooks.close(); },
   };
 }
