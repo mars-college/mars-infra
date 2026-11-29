@@ -102,6 +102,32 @@ services:
       timeout: 4s
       retries: 5
 
+  daily-summary:
+    <<: *service
+    profiles: [daily-summary]
+    build:
+      context: ..
+      dockerfile: deploy/gateway.Dockerfile
+    command: ["node", "--experimental-sqlite", "dist/start-summary.js"]
+    mem_limit: 320m
+    depends_on:
+      mars-mcp:
+        condition: service_healthy
+    env_file:
+      - path: ${MARS_CONFIG_DIR}/summary.env
+        required: false
+        format: raw
+      - path: ${MARS_CONFIG_DIR}/discord/webhooks.env
+        required: false
+        format: raw
+    environment:
+      MARS_CHARACTERS_CONFIG: /discord/characters.yaml
+      MARS_MCP_URL: https://${MCP_HOST}/mcp
+      MARS_SUMMARY_STATE_DIR: /state
+    volumes:
+      - summary_state:/state
+      - ${MARS_CONFIG_DIR}/discord:/discord:ro
+
   postgres:
     <<: *service
     image: postgres:17-alpine
@@ -153,3 +179,4 @@ volumes:
   postgres:
   mcp_state:
   gateway_state:
+  summary_state:

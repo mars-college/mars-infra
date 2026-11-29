@@ -5,6 +5,7 @@ export interface CharacterRun {
   systemPrompt: string;
   input: string;
   mcp?: CharacterMcpAccess;
+  responseSchema?: { name: string; schema: Record<string, unknown> };
 }
 
 export interface CharacterRunner {

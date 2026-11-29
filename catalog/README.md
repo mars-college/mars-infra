@@ -13,7 +13,7 @@
 | Drive + Sheets source | [Yes](../deploy/sources.md) | [Yes](../deploy/sources.md) | No |
 | Google Calendar source | [Yes](../deploy/sources.md) | [Yes](../deploy/sources.md) | No |
 | Discord archive + search | [Yes](../deploy/sources.md) | [Yes](../deploy/sources.md) | No |
-| Daily summary (planned) | No | No | No |
+| Daily summary | [Yes](../deploy/sources.md) | [Yes](../deploy/sources.md) | No |
 | Public static site | No | No | [Yes](../deploy/cloudflare.md) |
 | Public HTTPS ingress | [Yes](../deploy/homelab.md) | [Yes](../deploy/README.md) | [Yes](../deploy/cloudflare.md) |
 

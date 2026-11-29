@@ -163,23 +163,22 @@ services:
       cloudflare: *host_only
   daily-summary:
     name: Daily summary
-    status: planned
     targets:
       homelab: &summary
-        supported: false
-        recipe: null
+        supported: true
+        recipe: deploy/sources.md
         requires:
           gpu: false
           ports: []
-          volumes: [mcp_state]
+          volumes: [summary_state]
           secrets: [DISCORD_BOT_TOKEN, MARS_MCP_TOKEN]
-        notes: No job yet. Needs the Discord archive, calendar, a model runner, a schedule and one destination channel.
+        notes: Optional Compose job. Needs the Discord archive, calendar, and a configured model; the default local model needs a GPU.
       vps: *summary
       cloudflare:
         supported: false
         recipe: null
         requires: *none
-        notes: No job or Workers port.
+        notes: Runs on the Compose origin. No Workers port.
   public-site:
     name: Public static site
     targets:

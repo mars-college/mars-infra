@@ -1,4 +1,5 @@
 import { ChannelType, REST, Routes, WebhookClient, WebhookType } from 'discord.js';
+import type { WebhookClientOptions } from 'discord.js';
 
 interface Hook { id: string; type: number; name: string; token?: string; user?: { id: string } }
 const NAME = 'Mars characters';
@@ -8,7 +9,8 @@ export class ChannelWebhooks {
   #hooks = new Map<string, Promise<WebhookClient>>();
   #botId?: Promise<string>;
 
-  constructor(private readonly rest: REST, private readonly guildId: string, private readonly urls: ReadonlyMap<string, string>) {}
+  constructor(private readonly rest: REST, private readonly guildId: string, private readonly urls: ReadonlyMap<string, string>,
+    private readonly options?: WebhookClientOptions) {}
 
   get(channelId: string): Promise<WebhookClient> {
     let hook = this.#hooks.get(channelId);
@@ -23,7 +25,7 @@ export class ChannelWebhooks {
 
   async #open(channelId: string): Promise<WebhookClient> {
     const url = this.urls.get(channelId);
-    if (url) return new WebhookClient({ url });
+    if (url) return new WebhookClient({ url }, this.options);
     if (this.urls.size) throw new Error('Channel webhook unavailable');
     const channel = await this.rest.get(Routes.channel(channelId)) as { guild_id?: string; type: number };
     if (channel.guild_id !== this.guildId || ![ChannelType.GuildText, ChannelType.GuildAnnouncement,
@@ -39,7 +41,7 @@ export class ChannelWebhooks {
     const hook = existing.find(value => value.type === WebhookType.Incoming && value.name === NAME && value.user?.id === bot && value.token)
       ?? await this.rest.post(Routes.channelWebhooks(channelId), { body: { name: NAME } }) as Hook;
     if (!hook.token) throw new Error('Channel webhook unavailable');
-    return new WebhookClient({ id: hook.id, token: hook.token });
+    return new WebhookClient({ id: hook.id, token: hook.token }, this.options);
   }
 
   close(): void {

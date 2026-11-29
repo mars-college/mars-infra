@@ -69,6 +69,7 @@ export class OpenAiRunner implements CharacterRunner {
           method: 'POST', redirect: 'error', signal,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: this.config.model, messages, stream: false, max_completion_tokens: 2048,
+            ...(input.responseSchema ? { response_format: { type: 'json_schema', json_schema: input.responseSchema } } : {}),
             ...(tools.length > 0 ? { tools } : {}) }),
         });
         if (!response.ok) {
