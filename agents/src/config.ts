@@ -6,6 +6,21 @@ import { MARS_TOOL_NAMES } from './mcp-proxy.js';
 
 const snowflake = z.string().regex(/^\d{1,22}$/);
 const envName = z.string().regex(/^[A-Z][A-Z0-9_]*$/);
+const openAiSchema = z.object({
+  base_url: z.string().url().refine(value => {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
+  }),
+  model: z.string().trim().min(1).max(256),
+}).strict();
+export type OpenAiConfig = z.infer<typeof openAiSchema>;
+export const runnerFields = {
+  runner: z.enum(['claude', 'openai']).optional(),
+  openai: openAiSchema.optional(),
+};
+export const validRunnerConfig = (value: { runner?: 'claude' | 'openai'; openai?: OpenAiConfig }) =>
+  (value.runner === 'openai') === (value.openai !== undefined);
+
 const characterSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
   name: z.string().min(1).max(80),
@@ -20,7 +35,8 @@ const characterSchema = z.object({
   owner_discord_id: snowflake.optional(),
   channel_ids: z.array(snowflake).min(1).optional(),
   mcp_tools: z.array(z.enum(MARS_TOOL_NAMES)).optional(),
-}).strict();
+  ...runnerFields,
+}).strict().refine(validRunnerConfig, 'OpenAI runner requires an openai configuration');
 const configSchema = z.object({
   guild_id: snowflake,
   bot_token_env: envName.default('DISCORD_BOT_TOKEN'),

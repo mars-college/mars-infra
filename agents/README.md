@@ -1,9 +1,10 @@
 # Mars character gateway
 
 One shared Discord bot receives role mentions and replies. Hosted characters run
-through the operator's `claude -p`; external characters queue mentions for their
-owner's agent. Characters speak through channel webhooks with their own name
-and avatar. All committed IDs, context, credentials and fixtures are synthetic.
+through `claude -p` or a private OpenAI-compatible model server. External
+characters queue mentions for their owner's agent. Characters speak through
+channel webhooks with their own name and avatar. All committed IDs, context,
+credentials and fixtures are synthetic.
 
 ## Local proof
 
@@ -71,6 +72,80 @@ sources, hooks or slash commands; native safe mode disables MCP, so it is used
 only for the no-tool lane. Both lanes disable session persistence. The global
 queue, subprocess wall-clock timeout, output cap and shutdown cancellation remain
 bounded. State directories are private. This is not an OS sandbox.
+
+## Run a character on a local model
+
+Start the [local-model Compose profile](../deploy/README.md) on a host with an
+NVIDIA GPU. Add these keys to the character's existing entry in `characters`,
+or in `gateway.characters` when using the provisioning script:
+
+```yaml
+runner: openai
+openai:
+  base_url: http://local-model:8080/v1
+  model: mars-local
+```
+
+For an endpoint outside Compose, use its private base URL up to and including
+`/v1`, not `/chat/completions`, and its configured model name. The gateway sends
+the character prompt, permitted context, and tool results to that endpoint; use
+only a trusted server. The local runner does not require a Claude credential.
+Omit `runner` or set `runner: claude` to use Claude for other characters.
+
+Both runners use the same per-run Mars MCP proxy and member, resource, and tool
+allowlists. The local runner makes at most eight model calls and eight tool calls
+(one model call when no tools are available), caps model HTTP output at 256 KiB
+total, and uses `timeout_ms` for the entire model and tool run. Only final text
+and confirmed file links go to Discord.
+
+To exercise the real runner with synthetic Mars resources, point this specific
+test at a **locally reachable** model endpoint:
+
+```sh
+MARS_TEST_OPENAI_BASE_URL=http://127.0.0.1:8080/v1 \
+  node --import tsx --test tests/openai-model.test.ts
+```
+
+It checks the two existing persona prompts and eight tool requests, including
+file writes to the in-memory MCP fixture. It reports end-to-end latency for
+each prompt. Set `MARS_TEST_OPENAI_MODEL` if the endpoint uses an alias other than
+`mars-local`. The Compose profile does not publish a port.
+
+### Model evaluation
+
+One run per candidate on an RTX 4090 (24 GB), using the same llama.cpp
+`b12843` CUDA image, 32,768-token context and one slot. Latencies include
+the gateway runner, model requests and any MCP calls; model startup is
+excluded. VRAM is the server process after model load.
+
+| Candidate | Persona prompts | Strict tool cases | Total | Median latency | VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GPT-OSS-20B MXFP4 | 2/2 | 8/8 | 10/10 | 574 ms | 12,296 MiB |
+| Qwen3-30B-A3B-Instruct-2507 Q4_K_M | 1/2 | 7/8 | 8/10 | 369 ms | 21,156 MiB |
+
+GPT-OSS-20B was selected for higher accuracy and more GPU headroom.
+Qwen gave the correct Chiba facts without the requested citations and called
+an unneeded list tool before a direct file read. The strict grader checks
+answers and the calls actually observed by MCP, not just reported success.
+
+| Case | GPT-OSS-20B | Qwen3-30B-A3B |
+| --- | ---: | ---: |
+| Chiba persona | 707 ms | 372 ms (fail) |
+| andy9 persona | 307 ms | 147 ms |
+| List files | 619 ms | 359 ms |
+| Read file | 457 ms | 401 ms (fail) |
+| Write file | 519 ms | 487 ms |
+| List Cuelight nodes | 479 ms | 250 ms |
+| List then read | 1,281 ms | 366 ms |
+| Copy file | 971 ms | 714 ms |
+| Read permitted resource | 529 ms | 321 ms |
+| Combine two sources | 862 ms | 427 ms |
+
+Compared model revisions: [GPT-OSS-20B MXFP4][gpt-revision] and
+[Qwen3-30B-A3B-Instruct-2507 Q4_K_M][qwen-revision].
+
+[gpt-revision]: https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/tree/41e8a94d15d62070b36cf4553a0250717ecf46b8
+[qwen-revision]: https://huggingface.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF/tree/eea7b2be5805a5f151f8847ede8e5f9a9284bf77
 
 ## Discord safety and provisioning
 

@@ -29,10 +29,16 @@ const toolDefinitions: Tool[] = [
 ];
 const denied = () => new McpError(ErrorCode.InvalidParams, 'Character access denied');
 
-/** Per-run loopback capability: no upstream token or unrestricted MCP methods reach Claude. */
-export async function startCharacterMcpProxy(access: CharacterMcpAccess): Promise<{
-  url: string; token: string; tools: string[]; changedFileLinks: Map<string, string>; close(): Promise<void>;
-}> {
+export interface CharacterMcpProxy {
+  url: string;
+  token: string;
+  tools: string[];
+  changedFileLinks: Map<string, string>;
+  close(): Promise<void>;
+}
+
+/** Per-run loopback capability: no upstream token or unrestricted MCP methods reach the model. */
+export async function startCharacterMcpProxy(access: CharacterMcpAccess, signal?: AbortSignal): Promise<CharacterMcpProxy> {
   if (access.tools.some(name => !MARS_TOOL_NAMES.some(allowed => allowed === name))) {
     throw new Error('Unsupported character MCP tool');
   }
@@ -43,7 +49,7 @@ export async function startCharacterMcpProxy(access: CharacterMcpAccess): Promis
   const fileTools = tools.some(name => name.startsWith('files_'));
   const changedFileLinks = new Map<string, string>();
   const filesUrl = new URL('/files', access.url).href;
-  const upstream = await connectMarsMcp(access);
+  const upstream = await connectMarsMcp(access, signal);
   const token = randomBytes(32).toString('hex');
   const expected = Buffer.from(`Bearer ${token}`);
   const sessions = new Set<{ server: Server; transport: StreamableHTTPServerTransport }>();

@@ -11,7 +11,7 @@ export interface CharacterMcpAccess {
 }
 
 // The service credential stays in this process, never the model's environment/config.
-export async function connectMarsMcp(access: Pick<CharacterMcpAccess, 'url' | 'tokenEnv'>): Promise<Client> {
+export async function connectMarsMcp(access: Pick<CharacterMcpAccess, 'url' | 'tokenEnv'>, runSignal?: AbortSignal): Promise<Client> {
   const token = access.tokenEnv ? process.env[access.tokenEnv]?.trim() : undefined;
   if (access.tokenEnv && !token) throw new Error('Missing MCP service credential');
   const client = new Client({ name: 'mars-character-gateway', version: '0.1.0' });
@@ -19,7 +19,8 @@ export async function connectMarsMcp(access: Pick<CharacterMcpAccess, 'url' | 't
     await client.connect(new StreamableHTTPClientTransport(new URL(access.url), {
       requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
       fetch: async (input, init) => {
-        const signal = AbortSignal.any([AbortSignal.timeout(10_000), ...(init?.signal ? [init.signal] : [])]);
+        const signal = AbortSignal.any([AbortSignal.timeout(10_000), ...(init?.signal ? [init.signal] : []),
+          ...(runSignal ? [runSignal] : [])]);
         const response = await fetch(input, { ...init, redirect: 'error', signal });
         // Mars uses bounded JSON/SSE responses. Buffer before the SDK can parse or
         // accumulate an arbitrarily large upstream message (including error bodies).

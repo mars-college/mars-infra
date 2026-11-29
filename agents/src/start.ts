@@ -13,7 +13,7 @@ export async function startCli(args: string[] = process.argv.slice(2)): Promise<
   if (args.length > 1 || !configPath) throw new Error('Usage: mars-characters <config.yaml>');
   const config = await loadConfig(configPath);
   const credentials = discordCredentials(config);
-  const inference = process.env.MARS_WAITING_FOR_CLAUDE !== '1';
+  const claudeAvailable = process.env.MARS_WAITING_FOR_CLAUDE !== '1';
   await mkdir(config.state_root, { recursive: true, mode: 0o700 });
   await chmod(config.state_root, 0o700);
   const discord = characterDiscord(config, credentials);
@@ -24,9 +24,9 @@ export async function startCli(args: string[] = process.argv.slice(2)): Promise<
   const engine = new CharacterEngine(config);
   const hosted = [...config.characters];
   const gateway = installed ? await startDiscord(config, { async handle(message) {
-    if (!inference) return [];
     const registered = registry.list();
     config.characters = hosted.flatMap(character => {
+      if (!claudeAvailable && character.runner !== 'openai') return [];
       const current = registered.find(value => value.id === character.id && value.mode === 'hosted');
       if (!character.owner_discord_id) return [character];
       return current ? [{ ...character, name: current.name, prompt: current.description, avatar_url: current.avatarUrl ?? undefined,
@@ -36,7 +36,7 @@ export async function startCli(args: string[] = process.argv.slice(2)): Promise<
   } }, { registry, webhooks: discord.webhooks, onError: error => { console.error(`${error.code}: ${error.message}`); } }) : undefined;
   const api = config.api_port ? await startApi(registry, process.env[config.gateway_token_env ?? 'MARS_GATEWAY_TOKEN'] ?? '', config.api_port,
     () => ({ status: 'ok', discord: installed ? 'connected' : 'waiting_for_guild_install',
-      inference: inference ? 'enabled' : 'waiting_for_claude',
+      inference: claudeAvailable || config.characters.some(character => character.runner === 'openai') ? 'enabled' : 'waiting_for_claude',
       hostedCharacters: registry.list().filter(value => value.mode === 'hosted').map(value => value.name) })) : undefined;
   console.log(installed ? 'Mars gateway connected' : 'Mars gateway waiting for guild installation; run private provisioning and restart after installation');
   let stopping = false;

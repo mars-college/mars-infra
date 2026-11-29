@@ -14,6 +14,9 @@ characters:
     name: Chiba
     role_id: "301"
     prompt: You are Chiba, a concise, friendly navigator for this fictional example community.
+    # Optional local runner (default: claude):
+    # runner: openai
+    # openai: {base_url: "http://local-model:8080/v1", model: mars-local}
     context_files: [guide.md]
     resources: []
     allowed_member_roles: []

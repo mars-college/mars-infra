@@ -3,7 +3,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
-import type { GatewayConfig } from './config.js';
+import { runnerFields, validRunnerConfig, type GatewayConfig } from './config.js';
 
 import { MARS_TOOL_NAMES } from './mcp-proxy.js';
 export interface DiscordRest {
@@ -50,7 +50,8 @@ const characterOverride = z.object({
   avatar_url: z.string().url().refine(value => new URL(value).protocol === 'https:').optional(),
   mcp_token_env: envName.optional(),
   mcp_tools: z.array(z.enum(MARS_TOOL_NAMES)).optional(),
-}).strict();
+  ...runnerFields,
+}).strict().refine(validRunnerConfig, 'OpenAI runner requires an openai configuration');
 const inputSchema = z.object({
   guild_id: snowflake, owner_discord_id: snowflake,
   bot_token_env: envName.default('DISCORD_BOT_TOKEN'),

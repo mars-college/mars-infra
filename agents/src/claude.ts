@@ -2,19 +2,8 @@ import { spawn } from 'node:child_process';
 import { mkdir, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GatewayConfig } from './config.js';
-import type { CharacterMcpAccess } from './mcp.js';
 import { startCharacterMcpProxy } from './mcp-proxy.js';
-
-export interface CharacterRun {
-  characterId: string;
-  systemPrompt: string;
-  input: string;
-  mcp?: CharacterMcpAccess;
-}
-export interface CharacterRunner {
-  run(input: CharacterRun): Promise<string>;
-  close?(): void;
-}
+import { finalizeRunnerReply, type CharacterRun, type CharacterRunner } from './runner.js';
 
 // Fixed organizer-owned CLI lane: subscription OAuth or native Claude login.
 // Only the intentional subscription credential enters the model process.
@@ -79,11 +68,7 @@ export class ClaudeRunner implements CharacterRunner {
       }
     } catch (error) { failure = error; }
     finally { await proxy?.close(); }
-    const links = new Set(proxy?.changedFileLinks.values());
-    if (failure && !links.size) throw failure;
-    if (!reply) reply = 'Updated Mars files.';
-    const missingLinks = [...links].filter(link => !reply.includes(link));
-    return missingLinks.length ? `${reply}\n\n${missingLinks.map(link => `<${link}>`).join('\n')}` : reply;
+    return finalizeRunnerReply(reply, proxy?.changedFileLinks, failure);
   }
 }
 

@@ -187,7 +187,10 @@ test('private outputs are loadable, restrictive, preserve credentials, and absen
   const root = await mkdtemp(join(tmpdir(), 'mars-provision-'));
   try {
     const path = join(root, 'provision.yaml');
-    await writeFile(path, stringify(input));
+    const openai = { base_url: 'http://local-model:8080/v1', model: 'mars-local' };
+    const localInput = structuredClone(input);
+    Object.assign(localInput.gateway.characters![0], { runner: 'openai', openai });
+    await writeFile(path, stringify(localInput));
     const rest = new FakeRest(); rest.installed = false;
     const original = await readFile(path, 'utf8');
     await provisionPrivateConfig(path, rest);
@@ -197,6 +200,8 @@ test('private outputs are loadable, restrictive, preserve credentials, and absen
     await provisionPrivateConfig(path, rest);
     const config = await loadConfig(join(root, 'runtime/config.yaml'));
     assert.equal(config.characters[0]!.owner_discord_id, '101');
+    assert.equal(config.characters[0]!.runner, 'openai');
+    assert.deepEqual(config.characters[0]!.openai, openai);
     assert.equal(config.context_root, join(root, 'context'));
     assert.ok(parse(await readFile(path, 'utf8')).role_ids['mars-2027']);
     await writeFile(join(root, 'runtime/credentials.env'), `MARS_MCP_TOKEN=synthetic-private-token\n${await readFile(join(root, 'runtime/credentials.env'), 'utf8')}`);
