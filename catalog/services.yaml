@@ -110,7 +110,7 @@ services:
         requires:
           gpu: true
           ports: ['8080/tcp (Compose network)']
-          volumes: ['persistent model weights']
+          volumes: ['model_cache (~12.1 GB of model weights)']
           secrets: []
         notes: NVIDIA drivers and Container Toolkit; enable the local-model Compose profile.
       vps:
