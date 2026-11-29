@@ -1,0 +1,226 @@
+# Repository-relative recipes. A true value means there is a deployment recipe,
+# not that the component is live. Cloudflare cells mean execution at the edge.
+version: 1
+targets: [homelab, vps, cloudflare]
+services:
+  mars-mcp:
+    name: MCP + Discord OAuth
+    targets:
+      homelab:
+        supported: true
+        recipe: deploy/homelab.md
+        requires: &mcp
+          gpu: false
+          ports: ['4400/tcp (Compose network)']
+          volumes: [mcp_state, 'private resource catalog (read-only)']
+          secrets: [DISCORD_CLIENT_SECRET, MARS_SERVICE_PRINCIPALS, MARS_GATEWAY_TOKEN, CUELIGHT_TOKEN]
+        notes: HTTPS through the selected tunnel. Register the exact Discord OAuth callback.
+      vps:
+        supported: true
+        recipe: deploy/README.md
+        requires: *mcp
+        notes: Public HTTPS through Caddy. Register the exact Discord OAuth callback.
+      cloudflare: &host_only
+        supported: false
+        recipe: null
+        requires: &none {gpu: false, ports: [], volumes: [], secrets: []}
+        notes: Runs on the origin, not on Cloudflare.
+  mars-agents:
+    name: Agents gateway
+    targets:
+      homelab:
+        supported: true
+        recipe: deploy/homelab.md
+        requires:
+          gpu: false
+          ports: ['4401/tcp (shared MCP loopback)']
+          volumes: [gateway_state, 'private Discord and character context (read-only)']
+          secrets: [DISCORD_BOT_TOKEN, MARS_MCP_TOKEN, MARS_GATEWAY_TOKEN]
+        notes: Local model profile for OpenAI-compatible inference; Claude is optional.
+      vps:
+        supported: true
+        recipe: deploy/README.md
+        requires:
+          gpu: false
+          ports: ['4401/tcp (shared MCP loopback)']
+          volumes: [gateway_state, 'private Discord and character context (read-only)']
+          secrets: [DISCORD_BOT_TOKEN, MARS_MCP_TOKEN, MARS_GATEWAY_TOKEN, CLAUDE_CODE_OAUTH_TOKEN]
+        notes: Runs without a GPU; Claude subscription credential enables Claude replies.
+      cloudflare: *host_only
+  cuelight-control:
+    name: Cuelight control
+    targets:
+      homelab:
+        supported: true
+        recipe: deploy/homelab.md
+        requires: &cuelight
+          gpu: false
+          ports: ['8443/tcp (Compose network)']
+          volumes: [cuelight, cuelight_ca]
+          secrets: [POSTGRES_PASSWORD, CUELIGHT_TOKEN]
+        notes: Requires PostgreSQL. HTTPS tunnel supports browser screens, not native client certificates.
+      vps:
+        supported: true
+        recipe: deploy/README.md
+        requires: *cuelight
+        notes: Requires PostgreSQL. Caddy supports browser screens, not native client certificates.
+      cloudflare: *host_only
+  postgres:
+    name: Cuelight PostgreSQL
+    targets:
+      homelab:
+        supported: true
+        recipe: deploy/homelab.md
+        requires: &postgres
+          gpu: false
+          ports: ['5432/tcp (Compose network)']
+          volumes: [postgres]
+          secrets: [POSTGRES_PASSWORD]
+        notes: No host port; back up with pg_dump.
+      vps:
+        supported: true
+        recipe: deploy/README.md
+        requires: *postgres
+        notes: No host port; back up with pg_dump.
+      cloudflare: *host_only
+  files:
+    name: Discord-gated shared files
+    targets:
+      homelab:
+        supported: true
+        recipe: deploy/homelab.md
+        requires: &files
+          gpu: false
+          ports: ['4400/tcp (MCP)']
+          volumes: ['mcp_state:/state/files']
+          secrets: [DISCORD_CLIENT_SECRET, MARS_MCP_TOKEN]
+        notes: Same origin and OAuth setup as MCP; the gateway bearer can write versions.
+      vps:
+        supported: true
+        recipe: deploy/README.md
+        requires: *files
+        notes: Same origin and OAuth setup as MCP; the gateway bearer can write versions.
+      cloudflare: *host_only
+  local-model:
+    name: GPU model server
+    targets:
+      homelab:
+        supported: true
+        recipe: deploy/homelab.md
+        requires:
+          gpu: true
+          ports: ['8080/tcp (Compose network)']
+          volumes: ['persistent model weights']
+          secrets: []
+        notes: NVIDIA drivers and Container Toolkit; enable the local-model Compose profile.
+      vps:
+        supported: false
+        recipe: null
+        requires: *none
+        notes: The VPS recipe does not require or include a GPU; use the Claude runner there.
+      cloudflare: *host_only
+  drive-sheets:
+    name: Drive + Sheets source
+    targets:
+      homelab: &drive
+        supported: true
+        recipe: deploy/sources.md
+        requires:
+          gpu: false
+          ports: []
+          volumes: ['private resource catalog (read-only)']
+          secrets: [MARS_GOOGLE_SERVICE_ACCOUNT_JSON]
+        notes: Runs in MCP. Share only the selected files with the service account.
+      vps: *drive
+      cloudflare: *host_only
+  calendar:
+    name: Google Calendar source
+    targets:
+      homelab: &calendar
+        supported: true
+        recipe: deploy/sources.md
+        requires:
+          gpu: false
+          ports: []
+          volumes: ['private resource catalog (read-only)']
+          secrets: [MARS_CALENDAR_ICS_URL]
+        notes: Runs in MCP. Use the private ICS feed URL, not a Google Cloud project.
+      vps: *calendar
+      cloudflare: *host_only
+  discord-archive:
+    name: Discord archive + search
+    targets:
+      homelab: &archive
+        supported: true
+        recipe: deploy/sources.md
+        requires:
+          gpu: false
+          ports: []
+          volumes: ['mcp_state:/state/discord.sqlite']
+          secrets: [DISCORD_BOT_TOKEN]
+        notes: Optional MCP indexer. Search is restricted to channels visible to the requesting member.
+      vps: *archive
+      cloudflare: *host_only
+  daily-summary:
+    name: Daily summary
+    status: planned
+    targets:
+      homelab: &summary
+        supported: false
+        recipe: null
+        requires:
+          gpu: false
+          ports: []
+          volumes: [mcp_state]
+          secrets: [DISCORD_BOT_TOKEN, MARS_MCP_TOKEN]
+        notes: No job yet. Needs the Discord archive, calendar, a model runner, a schedule and one destination channel.
+      vps: *summary
+      cloudflare:
+        supported: false
+        recipe: null
+        requires: *none
+        notes: No job or Workers port.
+  public-site:
+    name: Public static site
+    targets:
+      homelab: &no_site
+        supported: false
+        recipe: null
+        requires: *none
+        notes: The Compose stack does not host a static site.
+      vps: *no_site
+      cloudflare:
+        supported: true
+        recipe: deploy/cloudflare.md
+        requires: *none
+        notes: Deploy the public static build to Pages. Never put member files or application secrets in it.
+  ingress:
+    name: Public HTTPS ingress
+    targets:
+      homelab:
+        supported: true
+        recipe: deploy/homelab.md
+        requires:
+          gpu: false
+          ports: ['7844/tcp+udp (Cloudflare outbound)', '8080/tcp and 8081/tcp (Funnel loopback)']
+          volumes: [cuelight_ca]
+          secrets: [TUNNEL_TOKEN]
+        notes: Cloudflare needs the tunnel token and a domain; Funnel uses its tailnet policy and DNS name instead.
+      vps:
+        supported: true
+        recipe: deploy/README.md
+        requires:
+          gpu: false
+          ports: ['80/tcp (public)', '443/tcp (public)']
+          volumes: [caddy_data, caddy_config, cuelight_ca]
+          secrets: []
+        notes: DNS A/AAAA and Caddy certificate automation.
+      cloudflare:
+        supported: true
+        recipe: deploy/cloudflare.md
+        requires:
+          gpu: false
+          ports: ['443/tcp (edge)', '7844/tcp+udp (connector outbound)']
+          volumes: []
+          secrets: [TUNNEL_TOKEN]
+        notes: Authoritative DNS and HTTPS to the homelab tunnel; no Mars app runtime at the edge.

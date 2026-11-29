@@ -45,6 +45,9 @@ services:
     env_file:
       - path: ${MARS_CONFIG_DIR:?set MARS_CONFIG_DIR}/mcp.env
         format: raw
+      - path: ${MARS_CONFIG_DIR}/sources.env
+        required: false
+        format: raw
     environment:
       PORT: "4400"
       BIND_HOST: 0.0.0.0

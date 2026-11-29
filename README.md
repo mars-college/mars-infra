@@ -12,15 +12,16 @@ no hosting or network changes are needed to run the local proof.
 
 ## Public directory and governance
 
-[`inventory.yaml`](inventory.yaml) lists public repositories and service
-interfaces only. Jonathan ([jmilldotdev](https://github.com/jmilldotdev)) and
+[`inventory.yaml`](inventory.yaml) lists public repositories and interfaces.
+The [service catalog](catalog/README.md) lists runtime requirements and target support.
+Jonathan ([jmilldotdev](https://github.com/jmilldotdev)) and
 Gene ([genekogan](https://github.com/genekogan)) maintain the repositories.
 Anyone may propose changes by PR; maintainers approve resource exposure and
 permissions. Repository access does not grant access to community data.
 
 ## Read-only checks
 
-Requires Python 3.11+:
+Requires Python 3.11+ and, for the catalog tests, PyYAML (`apt install python3-yaml`):
 
 ```sh
 ./bin/check-http http://localhost:4400
@@ -42,8 +43,10 @@ host credentials or deploy services.
 
 ## Hosting
 
-[`deploy/`](deploy/README.md) runs MCP, the character gateway, and Cuelight
-with PostgreSQL and automatic HTTPS on a single Linux VM.
+Run the [Compose stack](deploy/README.md) on a direct-HTTPS VPS or a
+[GPU homelab behind a tunnel](deploy/homelab.md). The
+[Cloudflare recipe](deploy/cloudflare.md) covers static sites, DNS and tunnel
+ingress; the application containers stay on the origin.
 
 [`systemd/mars-mcp.service`](systemd/mars-mcp.service) is a generic rootless
 Podman example, **not a record of an existing deployment**. It uses conventional

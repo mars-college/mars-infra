@@ -1,0 +1,12 @@
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    logging:
+      driver: local
+    env_file:
+      - path: ${MARS_CONFIG_DIR:?set MARS_CONFIG_DIR}/cloudflared.env
+        format: raw
+    depends_on:
+      - caddy

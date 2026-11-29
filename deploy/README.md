@@ -1,6 +1,11 @@
-# Mars on one VM
+# Mars on one Linux host
 
 Run Mars MCP, the Discord character gateway, Cuelight and PostgreSQL as one Docker Compose project. Caddy is the only service with published ports. It terminates public HTTPS and verifies Cuelight's private upstream certificate. The gateway shares MCP's network namespace so its API stays on loopback. Cuelight **browser nodes** work behind this proxy; native screens that require client-certificate authentication need a separate mTLS listener or a passthrough deployment.
+
+This page is the direct-HTTPS VPS recipe. The same services can run on a
+[GPU homelab with a tunnel](homelab.md). See the [catalog](../catalog/README.md)
+for target support, or the [Cloudflare edge recipe](cloudflare.md) for Pages, DNS
+and Tunnel.
 
 ## Prepare the VM
 
@@ -43,6 +48,8 @@ Mint the Cuelight token and capture its JSON output to a private, mode-`0600` fi
 Create a private catalog with `resources.json` and `documents/`. For example, use a manifest containing `{"resources":[{"uri":"mars://demo/orientation","name":"Example orientation","description":"Synthetic guide","file":"orientation.md","allowRoles":["mars-2027"]}]}` and a synthetic `documents/orientation.md`. Give container UID `1000` read and traverse access to the catalog and character context and the private gateway config under `/etc/mars/discord`, but not to the env files on the host. For the service principal, generate a random bearer (e.g. 32 random bytes encoded as hex), set `MARS_MCP_TOKEN` in `gateway.env` and set `MARS_SERVICE_PRINCIPALS` in `mcp.env` to a JSON array such as `[{"name":"mars-agents","tokenSha256":"DIGEST_OF_RAW_BEARER","roles":["mars-2027"]}]`. Use the lowercase SHA-256 of the bearer with **no trailing newline**. The raw bearer does not belong in `mcp.env`. Set the same separate random `MARS_GATEWAY_TOKEN` in both files for the private gateway API. Set `DISCORD_ROLE_MAP={}` until provisioning returns a real group role ID.
 
 The MCP HTTP, metadata and service-principal paths work before Discord sign-in is configured. To enable sign-in set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_GUILD_ID`, and `DISCORD_ROLE_MAP` in `mcp.env`, and register `https://mcp.example.org/auth/discord/callback` on the Discord app. Map the cohort role to `mars-2027` (or set `MARS_FILES_ROLE` to the mapped name) for `/files` and the shared files MCP tools. Versions persist next to auth state in the MCP volume.
+
+See [optional sources](sources.md) for Drive, Calendar, and Discord archive configuration.
 
 Add `DISCORD_BOT_TOKEN` to `gateway.env` and put the [provisioned character config](../agents/README.md#discord-safety-and-provisioning) at `$MARS_CONFIG_DIR/discord/characters.yaml` (`context_root: /context`, `state_root: /state`, `api_port: 4401`). The bot and slash commands can run without Claude. Add `CLAUDE_CODE_OAUTH_TOKEN` to enable hosted replies. Static webhook credentials, if used, go in `$MARS_CONFIG_DIR/discord/webhooks.env` (0600); lazy hosted delivery does not need pre-provisioned webhook credentials.
 

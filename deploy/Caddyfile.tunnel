@@ -1,0 +1,14 @@
+http://:8080 {
+	reverse_proxy mars-mcp:4400 {
+		header_up X-Forwarded-Proto https
+	}
+}
+
+http://:8081 {
+	reverse_proxy https://cuelight-control:8443 {
+		header_up X-Forwarded-Proto https
+		transport http {
+			tls_trust_pool file /etc/cuelight/server-root.pem
+		}
+	}
+}
