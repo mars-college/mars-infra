@@ -16,12 +16,13 @@ export interface CharacterDiscord {
   createRole(name: string): Promise<string>;
   editRole(id: string, name: string): Promise<void>;
   deleteRole(id: string): Promise<void>;
+  memberRoles(actorDiscordId: string): Promise<readonly string[]>;
   send(character: RegisteredCharacter, channelId: string, content: string, replyToMessageId?: string): Promise<{ id: string; messageIds?: string[] }>;
 }
 const snowflake = z.string().regex(/^\d{1,22}$/);
 const actor = z.object({ actorDiscordId: snowflake });
 const fields = z.object({ name: z.string().trim().min(1).max(80), description: z.string().max(8000),
-  avatarUrl: z.string().url().refine(value => new URL(value).protocol === 'https:').optional() });
+  avatarUrl: z.string().url().refine(value => new URL(value).protocol === 'https:') });
 export class CharacterRegistry {
   readonly #db: DatabaseSync;
   constructor(path: string, private readonly config: GatewayConfig, private readonly discord: CharacterDiscord) {
@@ -70,7 +71,7 @@ export class CharacterRegistry {
     const value = this.#parse(actor.merge(fields).strict(), input);
     const roleId = await this.discord.createRole(value.name);
     return this.#save({ id: `character-${randomUUID()}`, name: value.name, description: value.description,
-      ownerDiscordId: value.actorDiscordId, roleId, mode: 'external', avatarUrl: value.avatarUrl ?? null,
+      ownerDiscordId: value.actorDiscordId, roleId, mode: 'external', avatarUrl: value.avatarUrl,
       channelIds: this.config.channels.map(channel => channel.id) });
   }
   async edit(id: string, input: unknown) {
@@ -92,7 +93,13 @@ export class CharacterRegistry {
   async say(id: string, input: unknown) {
     const value = this.#parse(actor.extend({ channelId: snowflake, content: z.string().trim().min(1).max(4000), replyToMessageId: snowflake.optional() }).strict(), input);
     const character = this.#owned(id, value.actorDiscordId);
-    if (!character.channelIds.includes(value.channelId) || !this.config.channels.some(channel => channel.id === value.channelId)) throw new CharacterError('channel_not_allowed', 403);
+    const channel = this.config.channels.find(channel => channel.id === value.channelId);
+    if (!channel || !character.channelIds.includes(value.channelId)) throw new CharacterError('channel_not_allowed', 403);
+    const allowedRoles = channel.allowed_member_roles;
+    if (allowedRoles?.length) {
+      const currentRoles = await this.discord.memberRoles(value.actorDiscordId);
+      if (!allowedRoles.some(role => currentRoles.includes(role))) throw new CharacterError('channel_not_allowed', 403);
+    }
     const sent = await this.discord.send(character, value.channelId, value.content, value.replyToMessageId);
     for (const messageId of sent.messageIds ?? [sent.id]) this.recordReply(messageId, character.id, value.channelId);
     return { messageId: sent.id, channelId: value.channelId, characterId: id };

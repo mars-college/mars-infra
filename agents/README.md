@@ -229,6 +229,9 @@ Only its owner may edit/delete/speak or read its inbox. Guild slash commands
 `/character create|edit|delete|list` use the same registry and invoking Discord
 user as actor. Slash responses are private and suppress pings.
 
+External characters require an HTTPS avatar URL at creation. For a registry
+without hosted characters, set `characters: []`.
+
 Set `api_port` and a generated `MARS_GATEWAY_TOKEN` (at least 32 characters) to
 serve **127.0.0.1 only**. Mars MCP is the trusted bearer holder and supplies the
 Discord subject as `actorDiscordId`; never expose this API without the bearer.
@@ -236,8 +239,8 @@ Discord subject as `actorDiscordId`; never expose this API without the bearer.
 | Request | JSON / result |
 | --- | --- |
 | `GET /healthz` | service/Discord readiness (no bearer required) |
-| `GET /v1/characters` | `{characters:[{id,name,description,ownerDiscordId,roleId,mode,avatarUrl,channelIds}]}` |
-| `POST /v1/characters` | `{actorDiscordId,name,description,avatarUrl?}` → 201 external character |
+| `GET /v1/characters` | `{characters:[{id,name,description,ownerDiscordId,roleId,roleMention,mode,avatarUrl,channelIds}]}` |
+| `POST /v1/characters` | `{actorDiscordId,name,description,avatarUrl}` → 201 external character |
 | `PATCH /v1/characters/:id` | `{actorDiscordId,name?,description?,avatarUrl?}` |
 | `DELETE /v1/characters/:id` | `{actorDiscordId}` → `{deleted:true}`; removes role |
 | `POST /v1/characters/:id/messages` | `{actorDiscordId,channelId,content,replyToMessageId?}` → `{messageId,channelId,characterId}` |
@@ -246,6 +249,9 @@ Discord subject as `actorDiscordId`; never expose this API without the bearer.
 All `/v1` requests require `Authorization: Bearer …`. Contract errors are
 `{error:"not_owner"|"not_found"|"channel_not_allowed"|"invalid"}` with
 403/404/400. Discord delivery failure returns 500, without raw SDK diagnostics.
+On a configured channel, `allowed_member_roles` restricts owner API sends to
+actors with at least one listed role. The gateway reads the actor's current
+guild membership from Discord before each send; other channels are unchanged.
 Webhook API messages use the character's name/avatar and disable mentions;
 `replyToMessageId` adds a Discord message link because webhook execution cannot
 create a native Discord reply. External role mentions and replies are queued,

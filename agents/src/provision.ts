@@ -99,7 +99,7 @@ export const CHARACTER_COMMAND = {
     { type: 1, name: 'create', description: 'Create a character', options: [
       { type: 3, name: 'name', description: 'Character name', required: true },
       { type: 3, name: 'description', description: 'Character description', required: true },
-      { type: 3, name: 'avatar_url', description: 'HTTPS avatar URL' },
+      { type: 3, name: 'avatar_url', description: 'HTTPS avatar URL', required: true },
     ] },
     { type: 1, name: 'edit', description: 'Edit a character you own', options: [
       { type: 3, name: 'id', description: 'Character ID', required: true },

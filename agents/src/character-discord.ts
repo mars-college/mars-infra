@@ -1,4 +1,4 @@
-import { REST, Routes } from 'discord.js';
+import { DiscordAPIError, REST, Routes } from 'discord.js';
 import type { GatewayConfig } from './config.js';
 import type { CharacterDiscord } from './registry.js';
 import { discordChunks, type DiscordCredentials } from './discord.js';
@@ -12,8 +12,11 @@ export function characterDiscord(config: GatewayConfig, credentials: DiscordCred
   return {
     webhooks,
     async installed() {
-      const guilds = await rest.get(Routes.userGuilds()) as { id: string }[];
-      return guilds.some(guild => guild.id === config.guild_id);
+      try { await rest.get(Routes.guild(config.guild_id)); return true; }
+      catch (error) {
+        if (error instanceof DiscordAPIError && (error.status === 403 || error.status === 404)) return false;
+        throw error;
+      }
     },
     async createRole(name) {
       const role = await rest.post(Routes.guildRoles(config.guild_id), { body: { name, permissions: '0', mentionable: true } }) as { id: string };
@@ -21,6 +24,15 @@ export function characterDiscord(config: GatewayConfig, credentials: DiscordCred
     },
     async editRole(id, name) { await rest.patch(Routes.guildRole(config.guild_id, id), { body: { name, permissions: '0', mentionable: true } }); },
     async deleteRole(id) { await rest.delete(Routes.guildRole(config.guild_id, id)); },
+    async memberRoles(actorDiscordId) {
+      try {
+        const member = await rest.get(Routes.guildMember(config.guild_id, actorDiscordId)) as { roles: string[] };
+        return member.roles;
+      } catch (error) {
+        if (error instanceof DiscordAPIError && error.status === 404) return [];
+        throw error;
+      }
+    },
     async send(character, channelId, content, replyToMessageId) {
       const webhook = await webhooks.get(channelId);
       const text = replyToMessageId ? `${content}\n\n↪ https://discord.com/channels/${config.guild_id}/${channelId}/${replyToMessageId}` : content;

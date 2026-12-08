@@ -23,7 +23,7 @@ export async function startApi(registry: CharacterRegistry, token: string, port:
         }
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new CharacterError('invalid'); }
       }
-      if (!id && request.method === 'GET') send(200, { characters: registry.list() });
+      if (!id && request.method === 'GET') send(200, { characters: registry.list().map(character => ({ ...character, roleMention: `<@&${character.roleId}>` })) });
       else if (!id && request.method === 'POST') send(201, await registry.create(body));
       else if (id && !action && request.method === 'PATCH') send(200, await registry.edit(id, body));
       else if (id && !action && request.method === 'DELETE') send(200, await registry.delete(id, body));

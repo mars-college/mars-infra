@@ -10,6 +10,8 @@ import { startApi } from '../src/api.js';
 import { startDiscord, type DiscordTransport, type WebhookPayload } from '../src/discord.js';
 import { CharacterEngine } from '../src/engine.js';
 
+const avatarUrl = 'https://example.org/orbit.png';
+
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'mars-registry-'));
   const config = await loadConfig(new URL('../config/example.yaml', import.meta.url).pathname);
@@ -19,10 +21,13 @@ async function fixture() {
   config.characters[1]!.channel_ids = ['201'];
   const sent: { character: string; channelId: string; content: string }[] = [];
   const roles: string[] = [];
+  const memberLookups: string[] = [];
+  const membership = new Map<string, string[]>();
   const discord = {
     async createRole(name: string) { roles.push(name); return String(700 + roles.length); },
     async editRole(_id: string, name: string) { roles.push(`edit:${name}`); },
     async deleteRole(id: string) { roles.push(`delete:${id}`); },
+    async memberRoles(id: string) { memberLookups.push(id); return membership.get(id) ?? []; },
     async send(character: { name: string }, channelId: string, content: string) {
       sent.push({ character: character.name, channelId, content });
       const id = String(800 + sent.length);
@@ -31,13 +36,13 @@ async function fixture() {
   };
   const path = join(directory, 'characters.sqlite');
   const registry = new CharacterRegistry(path, config, discord);
-  return { directory, config, sent, roles, path, discord, registry, async close() { registry.close(); await rm(directory, { recursive: true, force: true }); } };
+  return { directory, config, sent, roles, membership, memberLookups, path, discord, registry, async close() { registry.close(); await rm(directory, { recursive: true, force: true }); } };
 }
 
 test('SQLite registry persists owners, rejects non-owner edit/delete/speak, and preserves hosted edits/deletion', async () => {
   const f = await fixture();
   try {
-    const character = await f.registry.create({ actorDiscordId: '601', name: 'Orbit', description: 'Synthetic external character' });
+    const character = await f.registry.create({ actorDiscordId: '601', name: 'Orbit', description: 'Synthetic external character', avatarUrl });
     assert.equal(character.ownerDiscordId, '601'); assert.equal(character.mode, 'external');
     for (const operation of [f.registry.edit(character.id, { actorDiscordId: '602', name: 'Stolen' }), f.registry.delete(character.id, { actorDiscordId: '602' }), f.registry.say(character.id, { actorDiscordId: '602', channelId: '200', content: 'spoof' })]) {
       await assert.rejects(operation, error => error instanceof CharacterError && error.status === 403 && error.code === 'not_owner');
@@ -65,8 +70,15 @@ test('loopback HTTP API implements bearer, ownership, CRUD, messages and owner m
   try {
     assert.equal((await fetch(`${base}/v1/characters`)).status, 401);
     assert.equal((await (await request('/v1/characters')).json()).characters.length, 2);
-    const created = await request('/v1/characters', 'POST', { actorDiscordId: '601', name: 'Orbit', description: 'Synthetic fixture' });
+    const profile = { actorDiscordId: '601', name: 'Orbit', description: 'Synthetic fixture' };
+    assert.equal((await request('/v1/characters', 'POST', profile)).status, 400);
+    assert.equal((await request('/v1/characters', 'POST', { ...profile, avatarUrl: 'http://example.org/orbit.png' })).status, 400);
+    assert.deepEqual(f.roles, []);
+    const created = await request('/v1/characters', 'POST', { ...profile, avatarUrl });
     assert.equal(created.status, 201); const character = await created.json();
+    assert.equal(character.avatarUrl, avatarUrl);
+    const { characters } = await (await request('/v1/characters')).json();
+    assert.deepEqual(characters.find((entry: { id: string }) => entry.id === character.id), { ...character, roleMention: `<@&${character.roleId}>` });
     const denied = await request(`/v1/characters/${character.id}`, 'PATCH', { actorDiscordId: '602', name: 'spoof' });
     assert.equal(denied.status, 403); assert.deepEqual(await denied.json(), { error: 'not_owner' });
     assert.equal((await request(`/v1/characters/${character.id}/messages`, 'POST', { actorDiscordId: '602', channelId: '200', content: 'spoof' })).status, 403);
@@ -80,6 +92,24 @@ test('loopback HTTP API implements bearer, ownership, CRUD, messages and owner m
     assert.equal((await request(`/v1/characters/${character.id}`, 'DELETE', { actorDiscordId: '601' })).status, 200);
     assert.equal((await request(`/v1/characters/${character.id}`, 'PATCH', { actorDiscordId: '601', name: 'gone' })).status, 404);
   } finally { server.close(); await once(server, 'close'); await f.close(); }
+});
+
+test('channel role gate checks the owner’s current Discord roles before sending', async () => {
+  const f = await fixture();
+  try {
+    f.config.channels[0]!.allowed_member_roles = ['500', '501'];
+    const character = await f.registry.create({ actorDiscordId: '601', name: 'Orbit', description: '', avatarUrl });
+    const input = { actorDiscordId: '601', channelId: f.config.channels[0]!.id, content: 'in character' };
+    await assert.rejects(f.registry.say(character.id, input), /channel_not_allowed/);
+    f.membership.set('601', ['501']);
+    await f.registry.say(character.id, input);
+    f.membership.set('601', ['700']);
+    await assert.rejects(f.registry.say(character.id, input), /channel_not_allowed/);
+    await assert.rejects(f.registry.say(character.id, { ...input, actorDiscordId: '602' }), /not_owner/);
+    await f.registry.say(character.id, { ...input, channelId: '201' });
+    assert.deepEqual(f.memberLookups, ['601', '601', '601']);
+    assert.deepEqual(f.sent.map(message => message.channelId), [input.channelId, '201']);
+  } finally { await f.close(); }
 });
 
 test('fake gateway proves mention-first hosted response, kitchen channel denial, slash ownership, external mention and reply queue', async () => {
@@ -98,7 +128,7 @@ test('fake gateway proves mention-first hosted response, kitchen channel denial,
     await gateway.handle({ ...base, id: '2', content: '<@&302> kitchen outside kitchen' }); assert.equal(delivered.length, 1);
     await gateway.handle({ ...base, id: '3', channelId: '201', content: '<@&302> kitchen inside kitchen' }); assert.equal(delivered.length, 2);
     assert.ok(slash);
-    const external = await slash({ guildId: '100', actorDiscordId: '601', subcommand: 'create', name: 'Orbit', description: 'Synthetic external' }) as { id: string; roleId: string; ownerDiscordId: string };
+    const external = await slash({ guildId: '100', actorDiscordId: '601', subcommand: 'create', name: 'Orbit', description: 'Synthetic external', avatarUrl }) as { id: string; roleId: string; ownerDiscordId: string };
     assert.equal(external.ownerDiscordId, '601');
     await assert.rejects(slash({ guildId: '100', actorDiscordId: '602', subcommand: 'edit', id: external.id, name: 'stolen' }), /not_owner/);
     await slash({ guildId: '100', actorDiscordId: '601', subcommand: 'edit', id: external.id, name: 'Orbit Updated' });

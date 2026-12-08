@@ -88,7 +88,7 @@ export function createDiscordTransport(credentials: DiscordCredentials, sharedWe
   return {
     onCharacterCommand(handler) {
       const listener = async (interaction: Interaction) => {
-        if (!interaction.isChatInputCommand() || interaction.commandName !== "character") return;
+        if (!interaction.isChatInputCommand() || interaction.commandName !== "character" || interaction.guildId !== credentials.guildId) return;
         try {
           await interaction.deferReply({ flags: 64 });
           const value = await handler({ guildId: interaction.guildId, actorDiscordId: interaction.user.id,

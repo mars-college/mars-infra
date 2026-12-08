@@ -40,8 +40,8 @@ const characterSchema = z.object({
 const configSchema = z.object({
   guild_id: snowflake,
   bot_token_env: envName.default('DISCORD_BOT_TOKEN'),
-  channels: z.array(z.object({ id: snowflake, webhook_env: envName }).strict()).default([]),
-  characters: z.array(characterSchema).min(1).max(20),
+  channels: z.array(z.object({ id: snowflake, webhook_env: envName, allowed_member_roles: z.array(snowflake).optional() }).strict()).default([]),
+  characters: z.array(characterSchema).max(20),
   context_root: z.string().min(1),
   state_root: z.string().min(1),
   claude_command: z.string().min(1).default('claude'),
