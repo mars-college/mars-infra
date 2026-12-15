@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { createServer } from 'node:http';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,7 @@ const privateUri = 'mars://demo/private';
 
 async function fakeMcp() {
   const calls: string[] = [];
+  const proofs: string[] = [];
   const authorizations: Array<string | undefined> = [];
   const http = createServer((request, response) => {
     authorizations.push(request.headers.authorization);
@@ -35,12 +37,14 @@ async function fakeMcp() {
         calls.push('list_resources');
         return { content: [{ type: 'text', text: JSON.stringify([kitchen, privateUri]) }] };
       });
-      mcp.registerTool('cuelight_nodes', { inputSchema: {} }, async () => {
-        calls.push('cuelight_nodes');
+      mcp.registerTool('cuelight__list_nodes', { inputSchema: { requesterProof: z.string() } }, async args => {
+        proofs.push(args.requesterProof);
+        calls.push('cuelight__list_nodes');
         return { content: [{ type: 'text', text: 'synthetic-display' }] };
       });
-      mcp.registerTool('cuelight_play', { inputSchema: { node: z.string(), url: z.string() } }, async args => {
-        calls.push(`cuelight_play:${args.node}:${args.url}`);
+      mcp.registerTool('cuelight__play', { inputSchema: { node: z.string(), url: z.string(), requesterProof: z.string() } }, async args => {
+        proofs.push(args.requesterProof);
+        calls.push(`cuelight__play:${args.node}:${args.url}`);
         return { content: [{ type: 'text', text: 'synthetic playback accepted' }] };
       });
       mcp.registerTool('files_write', { inputSchema: { name: z.string(), text: z.string(), discordUserId: z.string() } }, async args => {
@@ -58,7 +62,7 @@ async function fakeMcp() {
   await once(http, 'listening');
   const address = http.address();
   if (!address || typeof address === 'string') throw new Error('Expected fixture port');
-  return { url: `http://127.0.0.1:${address.port}/mcp`, calls, authorizations,
+  return { url: `http://127.0.0.1:${address.port}/mcp`, calls, authorizations, proofs,
     async close() {
       http.closeAllConnections();
       await new Promise<void>(resolve => http.close(() => resolve()));
@@ -90,7 +94,7 @@ test('kitchen proxy isolates discovery, tool calls and native resource methods f
     await assert.rejects(client.callTool({ name: 'read_resource', arguments: { uri: privateUri } }), /access denied/);
     await assert.rejects(client.readResource({ uri: privateUri }), /access denied/);
     await assert.rejects(client.readResource({ uri: `${kitchen}/../private` }), /access denied/);
-    await assert.rejects(client.callTool({ name: 'cuelight_nodes', arguments: {} }), /access denied/);
+    await assert.rejects(client.callTool({ name: 'cuelight__list_nodes', arguments: {} }), /access denied/);
     await assert.rejects(client.callTool({ name: 'character_say', arguments: {} }), /access denied/);
     assert.deepEqual(upstream.calls, [`read:${kitchen}`, `read:${kitchen}`]);
     const unauthenticated = await fetch(proxy.url, { method: 'POST', body: '{}' });
@@ -111,18 +115,34 @@ test('resource allowlist never grants a disabled read tool or native read bypass
   } finally { await client.close(); await proxy.close(); await upstream.close(); }
 });
 
-test('Cuelight tools forward only when explicitly permitted and resource-less access stays empty', async () => {
+test('Cuelight tools bind the host author and exact arguments without accepting model identity', async t => {
   const upstream = await fakeMcp();
-  const proxy = await startCharacterMcpProxy({ url: upstream.url, resources: [], tools: ['cuelight_nodes', 'cuelight_play'] });
+  const keys = generateKeyPairSync('ed25519');
+  const dir = await mkdtemp(join(tmpdir(), 'mars-proof-'));
+  const path = join(dir, 'requester.pem');
+  await writeFile(path, keys.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  process.env.MARS_CHARACTER_REQUESTER_KEY = path;
+  t.after(async () => { delete process.env.MARS_CHARACTER_REQUESTER_KEY; await rm(dir, { recursive: true }); });
+  const discordUserId = '123456789012345678';
+  const proxy = await startCharacterMcpProxy({ url: upstream.url, resources: [], tools: ['cuelight__list_nodes', 'cuelight__play'], discordUserId });
   const client = await proxyClient(proxy);
   try {
     assert.deepEqual((await client.listResources()).resources, []);
-    assert.match(JSON.stringify(await client.callTool({ name: 'cuelight_nodes', arguments: {} })), /synthetic-display/);
-    assert.match(JSON.stringify(await client.callTool({ name: 'cuelight_play', arguments: {
+    assert.match(JSON.stringify(await client.callTool({ name: 'cuelight__list_nodes', arguments: {} })), /synthetic-display/);
+    assert.match(JSON.stringify(await client.callTool({ name: 'cuelight__play', arguments: {
       node: 'synthetic-display', url: 'https://www.youtube.com/watch?v=synthetic',
     } })), /playback accepted/);
-    await assert.rejects(client.callTool({ name: 'cuelight_play', arguments: { node: 'x', url: 'file:///private' } }), /access denied/);
-    await assert.rejects(client.callTool({ name: 'cuelight_nodes', arguments: { actorDiscordId: '123' } }), /access denied/);
+    await assert.rejects(client.callTool({ name: 'cuelight__play', arguments: { node: 'x', url: 'file:///private' } }), /access denied/);
+    await assert.rejects(client.callTool({ name: 'cuelight__list_nodes', arguments: { actorDiscordId: '123' } }), /access denied/);
+    await assert.rejects(client.callTool({ name: 'cuelight__list_nodes', arguments: { requesterProof: 'forged' } }), /access denied/);
+    const [encoded, signature] = upstream.proofs[1].split('.');
+    assert(verify(null, Buffer.from(encoded), keys.publicKey, Buffer.from(signature, 'base64url')));
+    const claims = JSON.parse(Buffer.from(encoded, 'base64url').toString());
+    assert.equal(claims.sub, discordUserId);
+    assert.equal(claims.op, 'cuelight__play');
+    assert.equal(claims.hash, createHash('sha256').update(JSON.stringify({
+      node: 'synthetic-display', url: 'https://www.youtube.com/watch?v=synthetic',
+    })).digest('hex'));
     assert.equal(upstream.calls.length, 2);
   } finally { await client.close(); await proxy.close(); await upstream.close(); }
 });

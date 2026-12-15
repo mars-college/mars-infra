@@ -26,8 +26,8 @@ export function characterDiscord(config: GatewayConfig, credentials: DiscordCred
     async deleteRole(id) { await rest.delete(Routes.guildRole(config.guild_id, id)); },
     async memberRoles(actorDiscordId) {
       try {
-        const member = await rest.get(Routes.guildMember(config.guild_id, actorDiscordId)) as { roles: string[] };
-        return member.roles;
+        const member = await rest.get(Routes.guildMember(config.guild_id, actorDiscordId)) as { roles: string[]; pending?: boolean };
+        return member.pending ? [] : member.roles;
       } catch (error) {
         if (error instanceof DiscordAPIError && error.status === 404) return [];
         throw error;

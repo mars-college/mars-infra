@@ -19,7 +19,8 @@ export async function connectMarsMcp(access: Pick<CharacterMcpAccess, 'url' | 't
     await client.connect(new StreamableHTTPClientTransport(new URL(access.url), {
       requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
       fetch: async (input, init) => {
-        const signal = AbortSignal.any([AbortSignal.timeout(10_000), ...(init?.signal ? [init.signal] : []),
+        const operation = typeof init?.body === 'string' && JSON.parse(init.body).params?.name;
+        const signal = AbortSignal.any([AbortSignal.timeout(operation === 'cuelight__play' ? 255_000 : 10_000), ...(init?.signal ? [init.signal] : []),
           ...(runSignal ? [runSignal] : [])]);
         const response = await fetch(input, { ...init, redirect: 'error', signal });
         // Mars uses bounded JSON/SSE responses. Buffer before the SDK can parse or

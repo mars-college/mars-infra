@@ -1,3 +1,6 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -28,6 +31,10 @@ const initialFiles = {
 type Call = { name: string; args: Record<string, string> };
 
 export async function startFakeMars() {
+  const dir = mkdtempSync(`${tmpdir()}/mars-requester-`);
+  const keyFile = `${dir}/test.pem`;
+  writeFileSync(keyFile, generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' }));
+  process.env.MARS_CHARACTER_REQUESTER_KEY = keyFile;
   const files = new Map(Object.entries(initialFiles));
   const calls: Call[] = [];
   const authorizations: Array<string | undefined> = [];
@@ -58,8 +65,8 @@ export async function startFakeMars() {
         files.set(args.name, args.text);
         return result('files_write', args, { name: args.name, webViewLink: webLink(args.name) });
       });
-      mcp.registerTool('cuelight_nodes', { inputSchema: {} }, async () => result('cuelight_nodes', {}, {
-        nodes: [{ name: 'Lantern Hall' }, { name: 'Library Screen' }],
+      mcp.registerTool('cuelight__list_nodes', { inputSchema: { requesterProof: z.string().min(1) } }, async () => result('cuelight__list_nodes', {}, {
+        items: [{ name: 'Lantern Hall' }, { name: 'Library Screen' }], page: {},
       }));
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       response.on('close', () => { void transport.close(); void mcp.close(); });
@@ -67,5 +74,9 @@ export async function startFakeMars() {
       await transport.handleRequest(request, response);
     })().catch(() => { if (!response.headersSent) response.writeHead(500); response.end(); });
   });
-  return { url: `${http.url}/mcp`, origin: http.url, calls, files, authorizations, close: http.close };
+  return { url: `${http.url}/mcp`, origin: http.url, calls, files, authorizations, close() {
+    delete process.env.MARS_CHARACTER_REQUESTER_KEY;
+    rmSync(dir, { recursive: true });
+    return http.close();
+  } };
 }

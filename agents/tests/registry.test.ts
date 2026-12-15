@@ -63,12 +63,22 @@ test('SQLite registry persists owners, rejects non-owner edit/delete/speak, and 
 
 test('loopback HTTP API implements bearer, ownership, CRUD, messages and owner mention inbox contract', async () => {
   const f = await fixture(); const token = 'synthetic-private-bearer-32-characters';
-  const server = await startApi(f.registry, token, 0);
+  const lookups: string[] = [];
+  const server = await startApi(f.registry, token, 0, undefined, {
+    guild: '100', roles: async id => { lookups.push(id); return ['55']; },
+  });
   const address = server.address(); assert.ok(address && typeof address !== 'string');
   const base = `http://127.0.0.1:${address.port}`;
   const request = (path: string, method = 'GET', body?: object) => fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   try {
     assert.equal((await fetch(`${base}/v1/characters`)).status, 401);
+    const subject = '123456789012345678';
+    const path = `/v1/guilds/100/members/${subject}`;
+    assert.equal((await fetch(base + path)).status, 401);
+    assert.equal((await request(path.replace('/100/', '/200/'))).status, 404);
+    assert.equal((await request(path, 'POST', {})).status, 404);
+    assert.deepEqual((await (await request(path)).json()).roles, ['55']);
+    assert.deepEqual(lookups, [subject]);
     assert.equal((await (await request('/v1/characters')).json()).characters.length, 2);
     const profile = { actorDiscordId: '601', name: 'Orbit', description: 'Synthetic fixture' };
     assert.equal((await request('/v1/characters', 'POST', profile)).status, 400);

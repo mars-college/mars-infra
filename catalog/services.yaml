@@ -13,7 +13,7 @@ services:
           gpu: false
           ports: ['4400/tcp (Compose network)']
           volumes: [mcp_state, 'private resource catalog (read-only)']
-          secrets: [DISCORD_CLIENT_SECRET, MARS_SERVICE_PRINCIPALS, MARS_GATEWAY_TOKEN, CUELIGHT_TOKEN]
+          secrets: [DISCORD_CLIENT_SECRET, MARS_SERVICE_PRINCIPALS, MARS_GATEWAY_TOKEN]
         notes: HTTPS through the selected tunnel. Register the exact Discord OAuth callback.
       vps:
         supported: true
@@ -57,7 +57,7 @@ services:
           gpu: false
           ports: ['8443/tcp (Compose network)']
           volumes: [cuelight, cuelight_ca]
-          secrets: [POSTGRES_PASSWORD, CUELIGHT_TOKEN]
+          secrets: [POSTGRES_PASSWORD]
         notes: Requires PostgreSQL. HTTPS tunnel supports browser screens, not native client certificates.
       vps:
         supported: true

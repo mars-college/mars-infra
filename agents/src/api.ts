@@ -2,7 +2,8 @@ import { createServer, type Server } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { CharacterError, type CharacterRegistry } from './registry.js';
 
-export async function startApi(registry: CharacterRegistry, token: string, port: number, status: () => object = () => ({ status: 'ok' })): Promise<Server> {
+export async function startApi(registry: CharacterRegistry, token: string, port: number, status: () => object = () => ({ status: 'ok' }),
+  members?: { guild: string; roles: (subject: string) => Promise<readonly string[]> }): Promise<Server> {
   if (token.length < 32) throw new Error('Gateway bearer token must contain at least 32 characters');
   const expected = Buffer.from(`Bearer ${token}`);
   const server = createServer(async (request, response) => {
@@ -12,6 +13,12 @@ export async function startApi(registry: CharacterRegistry, token: string, port:
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) { send(401, { error: 'unauthorized' }); return; }
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
+      const lookup = members && request.method === 'GET' && /^\/v1\/guilds\/(\d+)\/members\/(\d{17,20})$/.exec(url.pathname);
+      if (members && lookup && lookup[1] === members.guild) {
+        const subject = lookup[2]!;
+        send(200, { roles: await members.roles(subject), user: { id: subject, username: subject } });
+        return;
+      }
       const match = /^\/v1\/characters(?:\/([a-z0-9-]+)(?:\/(messages|mentions))?)?$/.exec(url.pathname);
       if (!match) throw new CharacterError('not_found', 404);
       const [, id, action] = match;

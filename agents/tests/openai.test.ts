@@ -70,9 +70,9 @@ test('OpenAI calls only scoped tools through Mars MCP and uses the correlated re
   const upstream = await mars(t);
   const model = await endpoint(t, (request, count) => {
     assert.equal(request.model, 'test-model');
-    assert.deepEqual(request.tools?.map(tool => tool.function.name), [prefixed('cuelight_nodes')]);
+    assert.deepEqual(request.tools?.map(tool => tool.function.name), [prefixed('cuelight__list_nodes')]);
     assert.equal(request.tools?.[0]?.function.parameters.type, 'object');
-    if (count === 1) return toolAnswer('cuelight_nodes');
+    if (count === 1) return toolAnswer('cuelight__list_nodes');
     const result = request.messages.at(-1);
     assert.equal(result?.role, 'tool');
     assert.equal(result?.tool_call_id, 'call-1');
@@ -82,9 +82,9 @@ test('OpenAI calls only scoped tools through Mars MCP and uses the correlated re
   process.env.MARS_FAKE_OPENAI_MCP_TOKEN = 'synthetic-upstream-only';
   t.after(() => { delete process.env.MARS_FAKE_OPENAI_MCP_TOKEN; });
   assert.equal(await runner(t, model.config).run({ ...run, mcp: {
-    url: upstream.url, tools: ['cuelight_nodes'], resources: [], tokenEnv: 'MARS_FAKE_OPENAI_MCP_TOKEN',
+    url: upstream.url, tools: ['cuelight__list_nodes'], resources: [], tokenEnv: 'MARS_FAKE_OPENAI_MCP_TOKEN', discordUserId: '123456789012345678',
   } }), 'Lantern Hall and Library Screen.');
-  assert.deepEqual(upstream.calls, [{ name: 'cuelight_nodes', args: {} }]);
+  assert.deepEqual(upstream.calls, [{ name: 'cuelight__list_nodes', args: {} }]);
   assert.ok(upstream.authorizations.every(value => value === 'Bearer synthetic-upstream-only'));
   assert.doesNotMatch(JSON.stringify(model.requests), /synthetic-upstream-only|127\.0\.0\.1/);
 });
@@ -99,7 +99,7 @@ test('OpenAI refuses an unlisted tool without touching upstream', async t => {
     return modelAnswer('I cannot write files.');
   });
   assert.equal(await runner(t, model.config).run({ ...run, mcp: {
-    url: upstream.url, tools: ['cuelight_nodes'], resources: [], discordUserId: '400',
+    url: upstream.url, tools: ['cuelight__list_nodes'], resources: [], discordUserId: '400',
   } }), 'I cannot write files.');
   assert.deepEqual(upstream.calls, []);
   assert.notEqual(upstream.files.get('welcome.md'), 'overwrite');
@@ -107,9 +107,9 @@ test('OpenAI refuses an unlisted tool without touching upstream', async t => {
 
 test('OpenAI stops after eight model turns and does not execute tools on the last turn', async t => {
   const upstream = await mars(t);
-  const model = await endpoint(t, (_request, count) => toolAnswer('cuelight_nodes', {}, `call-${count}`));
+  const model = await endpoint(t, (_request, count) => toolAnswer('cuelight__list_nodes', {}, `call-${count}`));
   await assert.rejects(runner(t, model.config).run({ ...run, mcp: {
-    url: upstream.url, tools: ['cuelight_nodes'], resources: [],
+    url: upstream.url, tools: ['cuelight__list_nodes'], resources: [], discordUserId: '123456789012345678',
   } }), /OpenAI turn limit reached/);
   assert.equal(model.requests.length, 8);
   assert.equal(upstream.calls.length, 7);
@@ -126,7 +126,7 @@ test('OpenAI applies its run deadline to stalled MCP initialization too', async 
   t.after(mcp.close);
   const model = await endpoint(t, () => modelAnswer('not reached'));
   await assert.rejects(runner(t, model.config, 100).run({ ...run, mcp: {
-    url: `${mcp.url}/mcp`, tools: ['cuelight_nodes'], resources: [],
+    url: `${mcp.url}/mcp`, tools: ['cuelight__list_nodes'], resources: [],
   } }), /OpenAI run timed out/);
   assert.equal(model.requests.length, 0);
 });

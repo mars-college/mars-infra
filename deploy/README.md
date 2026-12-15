@@ -37,13 +37,10 @@ compose --parallel 1 up -d --build --wait cuelight-control
 
 This starts PostgreSQL, initializes Cuelight's data directory and PKI once, and starts `cuelight-control`. The init job can be rerun; it will not replace existing keys. Only its public upstream CA certificate is copied to Caddy's trust volume. Never trust the proxy network as a Cuelight operator network: operators authenticate with scoped bearers.
 
-Mint the Cuelight token and capture its JSON output to a private, mode-`0600` file. Extract `secret` into `CUELIGHT_TOKEN` in `mcp.env` without logging it.
-
-```sh
-(umask 077; compose exec -T cuelight-control /usr/local/bin/run-cuelight admin token create \
-  --actor-name mars-mcp --scopes node_read,assignment_read,assignment_write,media_read,media_write \
-  > /etc/mars/cuelight-mcp-token.json)
-```
+Do not mint a Cuelight operator token for Mars. This Compose recipe pins a
+pre-MCP controller. To enable `cuelight__list_nodes` and `cuelight__play`,
+use a control build with MCP and a pinned loopback TLS mount. Register a
+separate requester key for the Discord gateway (see the agents guide).
 
 Create a private catalog with `resources.json` and `documents/`. For example, use a manifest containing `{"resources":[{"uri":"mars://demo/orientation","name":"Example orientation","description":"Synthetic guide","file":"orientation.md","allowRoles":["mars-2027"]}]}` and a synthetic `documents/orientation.md`. Give container UID `1000` read and traverse access to the catalog and character context and the private gateway config under `/etc/mars/discord`, but not to the env files on the host. For the service principal, generate a random bearer (e.g. 32 random bytes encoded as hex), set `MARS_MCP_TOKEN` in `gateway.env` and set `MARS_SERVICE_PRINCIPALS` in `mcp.env` to a JSON array such as `[{"name":"mars-agents","tokenSha256":"DIGEST_OF_RAW_BEARER","roles":["mars-2027"]}]`. Use the lowercase SHA-256 of the bearer with **no trailing newline**. The raw bearer does not belong in `mcp.env`. Set the same separate random `MARS_GATEWAY_TOKEN` in both files for the private gateway API. Set `DISCORD_ROLE_MAP={}` until provisioning returns a real group role ID.
 

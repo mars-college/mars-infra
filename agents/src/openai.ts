@@ -141,7 +141,8 @@ async function callTool(client: Client, allowed: ReadonlyMap<string, string>, ca
   try { args = JSON.parse(call.function.arguments); } catch { return toolError('Invalid tool arguments'); }
   if (!args || typeof args !== 'object' || Array.isArray(args)) return toolError('Invalid tool arguments');
   try {
-    const result = await client.callTool({ name, arguments: args as Record<string, unknown> }, undefined, { signal, timeout: 10_000 });
+    const result = await client.callTool({ name, arguments: args as Record<string, unknown> }, undefined,
+      { signal, timeout: name === 'cuelight__play' ? 260_000 : 10_000 });
     const text = JSON.stringify(result);
     return Buffer.byteLength(text) <= maxBytes ? text : toolError('Mars tool result exceeded its limit');
   } catch {

@@ -46,10 +46,14 @@ Each hosted character can set:
 - `context_files`: files strictly confined to `context_root` (symlink escape is
   denied); reread each turn.
 - `resources`: exact Mars resource URI allowlist.
-- `mcp_tools`: any subset of `list_resources`, `read_resource`, `cuelight_nodes`,
-  `cuelight_play`, `files_list`, `files_read`, `files_write`, `files_append_row`,
+- `mcp_tools`: any subset of `list_resources`, `read_resource`, `cuelight__list_nodes`,
+  `cuelight__play`, `files_list`, `files_read`, `files_write`, `files_append_row`,
   `files_delete`, `files_history`, and `files_restore`. Empty/omitted means no
   model tools.
+  Screen tools need a trusted Discord author and `MARS_CHARACTER_REQUESTER_KEY`
+  pointing to a private Ed25519 PEM outside character workspaces. Register its
+  public key and the character service name in Mars MCP's `characterBridge`,
+  separate from Chiba's key. Allow a `timeout_ms` of 300000 for video imports.
 - `allowed_member_roles`: optional current-member role gate, checked on every
   incoming message. Character roles are selectors, not access entitlements.
 - `files_member_role`: optional current-member Discord role required for the
@@ -181,7 +185,7 @@ gateway:
   characters:
     - id: chiba
       resources: ["mars://demo/guide", "mars://demo/kitchen"]
-      mcp_tools: [list_resources, read_resource, cuelight_nodes, cuelight_play]
+      mcp_tools: [list_resources, read_resource, cuelight__list_nodes, cuelight__play]
     - id: andy9
       resources: ["mars://demo/kitchen"]
       mcp_tools: [list_resources, read_resource]

@@ -37,7 +37,8 @@ export async function startCli(args: string[] = process.argv.slice(2)): Promise<
   const api = config.api_port ? await startApi(registry, process.env[config.gateway_token_env ?? 'MARS_GATEWAY_TOKEN'] ?? '', config.api_port,
     () => ({ status: 'ok', discord: installed ? 'connected' : 'waiting_for_guild_install',
       inference: !hosted.length ? 'not_configured' : claudeAvailable || hosted.some(character => character.runner === 'openai') ? 'enabled' : 'waiting_for_claude',
-      hostedCharacters: registry.list().filter(value => value.mode === 'hosted').map(value => value.name) })) : undefined;
+      hostedCharacters: registry.list().filter(value => value.mode === 'hosted').map(value => value.name) }),
+    installed && process.env.MARS_MCP_MEMBER_GATEWAY === '1' ? { guild: config.guild_id, roles: discord.memberRoles } : undefined) : undefined;
   console.log(installed ? 'Mars gateway connected' : 'Mars gateway waiting for guild installation; run private provisioning and restart after installation');
   let stopping = false;
   const stop = () => {

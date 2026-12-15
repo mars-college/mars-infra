@@ -19,7 +19,7 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'status') {
       !args.includes('--no-session-persistence') || value('--max-turns') !== (mars ? '8' : '1') ||
       (mars && (mars.type !== 'http' || !mars.url.startsWith('http://127.0.0.1:') ||
         !mars.headers?.Authorization?.startsWith('Bearer ') || !allowed.length ||
-        allowed.some(name => !/^mcp__mars__(list_resources|read_resource|cuelight_nodes|cuelight_play|files_write)$/.test(name)))) ||
+        allowed.some(name => !/^mcp__mars__(list_resources|read_resource|cuelight__list_nodes|cuelight__play|files_write)$/.test(name)))) ||
       (!mars && allowed.length)) {
     console.error('fixture detected missing model-subprocess restrictions');
     process.exit(1);

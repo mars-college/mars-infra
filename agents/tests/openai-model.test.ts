@@ -9,10 +9,10 @@ const baseUrl = process.env.MARS_TEST_OPENAI_BASE_URL;
 const model = process.env.MARS_TEST_OPENAI_MODEL ?? 'mars-local';
 const link = (name: string) => ({ name: 'files_read', args: { name } });
 const filesList = { name: 'files_list', args: {} };
-const cuelight = { name: 'cuelight_nodes', args: {} };
-const participant = '400';
+const cuelight = { name: 'cuelight__list_nodes', args: {} };
+const participant = '123456789012345678';
 const welcomeText = '# Welcome\nThe welcome desk closes at 8 PM.\n';
-const tools = ['files_list', 'files_read', 'files_write', 'cuelight_nodes', 'list_resources', 'read_resource'];
+const tools = ['files_list', 'files_read', 'files_write', 'cuelight__list_nodes', 'list_resources', 'read_resource'];
 
 test('real OpenAI-compatible model: persona and scoped Mars tool evaluation', {
   skip: !baseUrl && 'set MARS_TEST_OPENAI_BASE_URL to a local model server', timeout: 15 * 60_000,

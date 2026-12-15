@@ -56,10 +56,6 @@ services:
       MARS_RESOURCE_CATALOG: /catalog/resources.json
       MARS_RESOURCE_ROOT: /catalog/documents
       MARS_FILES_PATH: /state/files
-      CUELIGHT_URL: https://${CUELIGHT_HOST}
-      CUELIGHT_YT_DLP: /usr/local/bin/yt-dlp
-      CUELIGHT_FFMPEG: /usr/bin/ffmpeg
-      CUELIGHT_VIDEO_SCRATCH: /state/video-scratch
       MARS_GATEWAY_URL: http://127.0.0.1:4401
     volumes:
       - mcp_state:/state

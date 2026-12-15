@@ -7,11 +7,8 @@ RUN npm ci --no-audit --no-fund && npm run build && npm prune --omit=dev --no-au
 FROM node:22-bookworm-slim
 ARG MARS_MCP_REV
 LABEL org.opencontainers.image.source="https://github.com/mars-college/mars-mcp" org.opencontainers.image.revision="$MARS_MCP_REV"
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
- && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp_linux -o /usr/local/bin/yt-dlp \
- && echo '767ba9dce7052aa196f8b12652f433d76de128ba168966fa84b6394d5e6c6795  /usr/local/bin/yt-dlp' | sha256sum -c - \
- && chmod 755 /usr/local/bin/yt-dlp \
- && apt-get purge -y --auto-remove curl && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
  && install -d -m 700 -o node -g node /state
 WORKDIR /app
 COPY --from=build /app/package.json ./
